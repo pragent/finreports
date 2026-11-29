@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { config } from "../config.js";
 import { ping } from "../db.js";
 import { createMcpServer } from "../mcp/server.js";
+import { companyYearPdf, NotFound } from "../pdf/service.js";
 
 const landingHtml = readFileSync(resolve(import.meta.dirname, "..", "..", "public", "index.html"), "utf8");
 
@@ -31,6 +32,31 @@ export async function buildApp(): Promise<FastifyInstance> {
     const db = await ping();
     reply.code(db ? 200 : 503).send({ status: db ? "ok" : "degraded", db, version: config.version });
   });
+
+  // PDF of a company's statements: /reports/31316718/2025.pdf?forms=main|all
+  app.get<{ Params: { edrpou: string; file: string }; Querystring: { forms?: string; download?: string } }>(
+    "/reports/:edrpou/:file",
+    { config: { rateLimit: { max: Math.max(10, Math.floor(config.rateLimitPerMin / 4)), timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const year = /^(\d{4})\.pdf$/.exec(req.params.file)?.[1];
+      const forms = req.query.forms ?? "main";
+      if (!/^\d{6,10}$/.test(req.params.edrpou) || !year || (forms !== "main" && forms !== "all")) {
+        return reply.code(400).send({ error: "Use /reports/<ЄДРПОУ>/<year>.pdf?forms=main|all" });
+      }
+      try {
+        const pdf = await companyYearPdf(req.params.edrpou, year, forms);
+        const disposition = req.query.download ? "attachment" : "inline";
+        return reply
+          .type("application/pdf")
+          .header("content-disposition", `${disposition}; filename="${pdf.filename}"`)
+          .header("cache-control", "public, max-age=3600")
+          .send(pdf.buffer);
+      } catch (err) {
+        if (err instanceof NotFound) return reply.code(404).send({ error: err.message });
+        throw err;
+      }
+    },
+  );
 
   const mcpRoute = { config: { rateLimit: { max: config.rateLimitPerMin, timeWindow: "1 minute" } } };
 

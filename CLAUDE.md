@@ -16,6 +16,7 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `migrations/` — open-data DB; `migrations/feedback/` — feedback DB (created by `npm run migrate` if missing)
 - `src/dictionary.ts` + `data/forms/*.json` — line dictionaries (names, columns, totals, brackets) used to label figures; `src/reports.ts` — loading filings, labelled reports, key metrics (also for PDF)
 - `tools/forms/` — `build_dictionaries.py` (regenerates data/forms from zakon.rada.gov.ua; form 110 is hand-made in `micro_1ms_2ms.json`), `verify_against_db.py` (must print OK for every form after any change)
+- `src/pdf/` — PDF of the statements (pdfmake + bundled Roboto; network and file access locked to the fonts); laid out from the dictionaries; served at `/reports/:edrpou/:year.pdf` and by `get_report_pdf`
 - `src/forms.ts` — form families; `deploy/` — server-side auto-deploy (launchd + `update.sh`)
 
 ## Data model gotchas

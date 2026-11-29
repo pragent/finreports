@@ -5,6 +5,8 @@ import { readOnly, type Row } from "../db.js";
 import { guardSql, HARD_MAX_ROWS } from "../sql-guard.js";
 import { FORM_FAMILIES, familyOf, isoDate, PUBLIC_TABLES } from "../forms.js";
 import { headOut, labeled, loadFiling, loadYear, yearMetrics } from "../reports.js";
+import { companyYearPdf, NotFound } from "../pdf/service.js";
+import { config } from "../config.js";
 
 function ok(data: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
@@ -255,6 +257,46 @@ export function registerTools(server: McpServer): void {
       const metrics = await yearMetrics(edrpou, years);
       if (!metrics.length) return fail(`No balance / income statement filings for ЄДРПОУ ${edrpou}.`);
       return ok({ edrpou, years: metrics });
+    }),
+  );
+
+  server.registerTool(
+    "get_report_pdf",
+    {
+      title: "Financial statements as PDF",
+      description:
+        "PDF of a company's financial statements for one year, laid out like the official blank forms (НП(С)БО 1 / 25): " +
+        "header with ЄДРПОУ, КАТОТТГ, КОПФГ, КВЕД; form tables with line codes, start/end of period columns, totals, " +
+        "deductions in brackets; signatures. forms=\"main\": balance + income statement; \"all\": also cash flow and " +
+        "equity. Always returns a public download link (url). delivery=\"both\" (default) also embeds the file as a " +
+        "base64 application/pdf resource (typically 40–100 KB, i.e. a lot of context); use \"link\" when you only need to " +
+        "give the user the link.",
+      inputSchema: {
+        edrpou: edrpouSchema,
+        year: z.string().trim().regex(/^\d{4}$/),
+        forms: z.enum(["main", "all"]).default("main"),
+        delivery: z.enum(["both", "link"]).default("both"),
+      },
+      annotations: READ_ONLY_HINTS,
+    },
+    safe(async ({ edrpou, year, forms, delivery }) => {
+      let pdf;
+      try {
+        pdf = await companyYearPdf(edrpou, year, forms);
+      } catch (err) {
+        if (err instanceof NotFound) return fail(`${err.message}. Use get_company to see available years.`);
+        throw err;
+      }
+      const url = `${config.publicBaseUrl}/reports/${edrpou}/${year}.pdf${forms === "all" ? "?forms=all" : ""}`;
+      const meta = { url, filename: pdf.filename, size_bytes: pdf.buffer.length, forms: pdf.forms };
+      const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify(meta) }];
+      if (delivery === "both") {
+        content.push({
+          type: "resource",
+          resource: { uri: url, mimeType: "application/pdf", blob: pdf.buffer.toString("base64") },
+        });
+      }
+      return { content };
     }),
   );
 

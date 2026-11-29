@@ -3,6 +3,7 @@
 Public MCP server for the financial statements of Ukrainian companies, as filed to the State Tax Service (ДПС) and published as open data on [data.gov.ua](https://data.gov.ua/dataset/6456ef0c-985c-4bb7-bf9d-16831161b416): balance sheets, income statements, cash flow and other forms, reporting years 2021+.
 
 **MCP endpoint:** `https://finreports.molesenko.com/mcp` (Streamable HTTP, no auth, rate-limited).
+**PDF:** `https://finreports.molesenko.com/reports/<ЄДРПОУ>/<year>.pdf` (`?forms=all` adds cash flow and equity, `&download=1` to save).
 
 ## Tools
 
@@ -11,6 +12,7 @@ Public MCP server for the financial statements of Ukrainian companies, as filed 
 | `search_companies` | Find companies by name fragment (typo-tolerant) or ЄДРПОУ prefix; filters by КВЕД, oblast and year |
 | `get_financial_summary` | Revenue, net profit, total assets and equity for every year |
 | `get_financial_report` | Statements for a year, labelled as on the official forms (line names, codes, columns) |
+| `get_report_pdf` | The statements as a PDF laid out like the official blank forms: download link, optionally the file itself (base64) |
 | `get_company` | Company card and its authoritative filings |
 | `list_filings` | Filings of a company, optionally with superseded resubmissions |
 | `get_filing_data` | Figures of one filing, labelled or as raw source tags |

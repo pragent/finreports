@@ -50,7 +50,7 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
   it("lists all tools; every data tool is read-only", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["describe_table", "get_company", "get_filing_data", "get_financial_report", "get_financial_summary", "list_filings", "list_tables", "run_sql", "search_companies", "submit_feedback"],
+      ["describe_table", "get_company", "get_filing_data", "get_financial_report", "get_financial_summary", "get_report_pdf", "list_filings", "list_tables", "run_sql", "search_companies", "submit_feedback"],
     );
     for (const t of tools.filter((x) => x.name !== "submit_feedback")) expect(t.annotations?.readOnlyHint).toBe(true);
   });
@@ -138,6 +138,29 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     const edrpou = out.rows[0].firm_edrpou;
     const sum = json(await client.callTool({ name: "get_financial_summary", arguments: { edrpou } }));
     expect(sum.years.some((m: any) => m.basis.includes("1-м") && m.net_profit < 0)).toBe(true);
+  });
+
+  it("get_report_pdf returns a link and an embedded PDF", async () => {
+    const res = (await client.callTool({ name: "get_report_pdf", arguments: { edrpou: "31316718", year: "2025" } })) as any;
+    expect(res.isError).toBeFalsy();
+    const meta = JSON.parse(res.content[0].text);
+    expect(meta.url).toMatch(/\/reports\/31316718\/2025\.pdf$/);
+    const blob = res.content[1].resource;
+    expect(blob.mimeType).toBe("application/pdf");
+    const bytes = Buffer.from(blob.blob, "base64");
+    expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(bytes.length).toBe(meta.size_bytes);
+    const linkOnly = (await client.callTool({ name: "get_report_pdf", arguments: { edrpou: "31316718", year: "2025", delivery: "link" } })) as any;
+    expect(linkOnly.content).toHaveLength(1);
+  });
+
+  it("serves the PDF over HTTP and 404s for missing years", async () => {
+    const res = await fetch(`${base}/reports/31316718/2025.pdf?forms=all`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await fetch(`${base}/reports/31316718/1999.pdf`)).status).toBe(404);
+    expect((await fetch(`${base}/reports/abc/2025.pdf`)).status).toBe(400);
   });
 
   it("list_filings filters by year", async () => {
