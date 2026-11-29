@@ -43,7 +43,10 @@ function cellValue(raw: Record<string, unknown>, tag: string, code: string, nega
   const v = raw[tag.replace("{code}", code)];
   if (v === null || v === undefined || v === "") return "";
   const s = formatAmount(String(v));
-  return negative && !s.startsWith("-") && !/^0(,0+)?$/.test(s) ? `(${s})` : s;
+  // Deduction lines are printed in brackets. Filers disagree on the sign (most enter a positive
+  // amount, some a negative one), so the bracketed amount is always the absolute value.
+  if (!negative || /^-?0(,0+)?$/.test(s)) return s;
+  return `(${s.replace(/^-/, "")})`;
 }
 
 function balanceDate(f: LoadedFiling): string {
