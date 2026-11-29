@@ -72,10 +72,12 @@ export function registerTools(server: McpServer): void {
       } else {
         params.push(query, `%${escapeLike(query)}%`);
         where.push(`(name ILIKE $2 OR $1 <% name)`);
-        // 1) the quoted core name equals the query (АТ "УКРНАФТА" for "укрнафта"), 2) substring
-        // hits, 3) closeness to the query as a whole, then shorter names.
+        // 1) the quoted core name equals the query (АТ "УКРНАФТА" for "укрнафта"), 2) companies
+        // filing the full Form 1 balance (large entities) before small/micro filers such as a
+        // trade union named after the company, 3) substring hits, 4) closeness, shorter names.
         order =
           "(lower(coalesce(substring(name from '[«\"]([^»\"]+)[»\"]'), name)) = lower($1)) DESC, " +
+          "EXISTS (SELECT 1 FROM unnest(forms) AS f WHERE f LIKE 'S01001%') DESC, " +
           "(name ILIKE $2) DESC, word_similarity($1, name) DESC, similarity($1, name) DESC, length(name), name";
       }
       if (kved_code) {

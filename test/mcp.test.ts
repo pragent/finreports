@@ -68,7 +68,8 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
 
   it("search_companies ranks the company itself above organisations named after it", async () => {
     const out = json(await client.callTool({ name: "search_companies", arguments: { query: "укрнафта", limit: 3 } }));
-    expect(out.companies[0].name).toMatch(/^[^"«]*["«]УКРНАФТА["»]$/i);
+    // АТ "УКРНАФТА" (00135390), not the trade unions "ППО ... ПАТ \"Укрнафта\"".
+    expect(out.companies[0].edrpou).toBe("00135390");
   });
 
   it("search_companies finds by ЄДРПОУ prefix", async () => {
