@@ -10,6 +10,7 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 
 ## Layout
 - `src/http/app.ts` — server setup (helmet/CSP, CORS *, global per-IP rate limit, timeouts, error handler that hides internals), `/` landing, `/health` (readiness, both DBs) and `/health/live`, `POST /mcp` (stateless Streamable HTTP), legacy `/reports/:edrpou/:year.pdf`
+- `src/auth.ts` — API keys (api_keys table in the feedback DB, sha256 only, cached 60 s; Bearer / X-API-Key / ?key=), signed links (`signedUrl`, HMAC with LINK_SIGNING_SECRET, 7 days) for PDFs; public: `/`, `/api/docs*`, `/api/openapi.json`; `/health*` only from localhost. `npm run keys` manages keys. Caddy also rejects keyless requests (deploy/Caddyfile.snippet)
 - `src/http/api.ts` — REST API under `/api` with JSON schemas → OpenAPI, Swagger UI at `/api/docs`; `src/service.ts` — shared read logic used by both REST and MCP (keep them answering the same)
 - `deploy/` — `update.sh` (auto-deploy + syncs agents from `deploy/launchd/`), `watchdog.sh`, `backup.sh`, `import.sh`, `install.sh`
 - `src/mcp/tools.ts` — all MCP tools; `src/mcp/server.ts` — server instructions shown to clients

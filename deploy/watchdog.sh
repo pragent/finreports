@@ -56,8 +56,12 @@ if check postgres "$PG_BIN/pg_isready" -q -h localhost -p 5434; then
   notify "⚠️ finreports: PostgreSQL (5434) не відповідав 3 хв, перезапущено"; set_state postgres.alerted 1
 fi
 
-# 3. Public path through Caddy (TLS + reverse proxy), checked locally
-if [ -n "$HOST_PUBLIC" ] && check caddy curl -fsS --max-time 8 --resolve "$HOST_PUBLIC:443:127.0.0.1" "https://$HOST_PUBLIC/health/live"; then
+# 3. Caddy itself (TLS + routing), independent of the app: a request without an API key is
+#    answered 401 by Caddy without reaching Node, so a hung app does not make Caddy look down.
+caddy_ok() {
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --resolve "$HOST_PUBLIC:443:127.0.0.1" "https://$HOST_PUBLIC/api/forms")" = "401" ]
+}
+if [ -n "$HOST_PUBLIC" ] && check caddy caddy_ok; then
   restart sh.brew.caddy
   notify "⚠️ finreports: Caddy не віддавав https://$HOST_PUBLIC 3 хв, перезапущено"; set_state caddy.alerted 1
 fi

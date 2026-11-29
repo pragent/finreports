@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -47,6 +48,10 @@ export const config = {
   feedbackAdminDatabaseUrl: process.env.FEEDBACK_ADMIN_DATABASE_URL ?? sibling(adminDatabaseUrl, "finreports_feedback"),
   feedbackIpSalt: process.env.FEEDBACK_IP_SALT ?? "",
   feedbackPerHourPerIp: int("FEEDBACK_PER_HOUR_PER_IP", 10),
+  // Access control (src/auth.ts). AUTH_REQUIRED=false only for local experiments.
+  authRequired: (process.env.AUTH_REQUIRED ?? "true") !== "false",
+  staticApiKeys: (process.env.STATIC_API_KEYS ?? "").split(",").map((k) => k.trim()).filter((k) => k.length >= 16),
+  linkSigningSecret: process.env.LINK_SIGNING_SECRET || randomSecret(),
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? "",
   telegramChatId: process.env.TELEGRAM_CHAT_ID ?? "",
   host: process.env.HOST ?? "127.0.0.1",
@@ -57,6 +62,11 @@ export const config = {
   queryTimeoutMs: int("QUERY_TIMEOUT_MS", 15000),
   version: process.env.npm_package_version ?? readVersion(),
 };
+
+function randomSecret(): string {
+  if (process.env.NODE_ENV === "production") console.warn("[config] LINK_SIGNING_SECRET not set: signed links stop working after a restart");
+  return randomBytes(32).toString("hex");
+}
 
 function readVersion(): string {
   try {

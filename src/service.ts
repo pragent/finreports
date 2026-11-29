@@ -6,6 +6,7 @@ import { familyOf, isoDate } from "./forms.js";
 import { HARD_MAX_ROWS } from "./sql-guard.js";
 import { labeled, loadFiling, yearMetrics, type LoadedFiling, FILING_HEAD_COLUMNS } from "./reports.js";
 import type { LabeledReport } from "./dictionary.js";
+import { signedUrl } from "./auth.js";
 
 export const FORM_SETS = {
   /** balance sheet + income statement (full, small or micro forms) */
@@ -205,6 +206,8 @@ export { FILING_HEAD_COLUMNS };
  * links to generate files. No figures are loaded.
  */
 export async function availableReports(edrpou: string, baseUrl: string) {
+  // JSON links need the caller's API key; PDF links are signed (work 7 days without a key).
+  const signed = (pathAndQuery: string) => signedUrl(pathAndQuery);
   const company = await getCompanyRow(edrpou);
   if (!company) throw new NotFoundError(`No filings found for ЄДРПОУ ${edrpou}`);
   const filings = await listFilings(edrpou);
@@ -214,7 +217,7 @@ export async function availableReports(edrpou: string, baseUrl: string) {
   const years = [...byYear.entries()].map(([year, rows]) => {
     const families = new Set(rows.map((r) => String(r.form_code).slice(3, 6)));
     const has = (set: FormSet) => FORM_SETS[set].some((f) => families.has(f));
-    const pdf = (set: FormSet) => (has(set) ? `${api}/companies/${edrpou}/reports/pdf?period=${year}&forms=${set}` : null);
+    const pdf = (set: FormSet) => (has(set) ? signed(`/api/companies/${edrpou}/reports/pdf?period=${year}&forms=${set}`) : null);
     return {
       year,
       forms: rows.map((r) => ({
@@ -224,7 +227,7 @@ export async function availableReports(edrpou: string, baseUrl: string) {
         filed: r.d_fill,
         fund: r.fund_code ? { code: r.fund_code, name: r.fund_name } : undefined,
         json: `${api}/filings/${String(r.filing_id)}`,
-        pdf: `${api}/filings/${String(r.filing_id)}/pdf`,
+        pdf: signed(`/api/filings/${String(r.filing_id)}/pdf`),
       })),
       files: { main: pdf("main"), notes: pdf("notes"), all: pdf("all") },
       json: `${api}/companies/${edrpou}/reports?period=${year}&forms=all`,
@@ -235,8 +238,8 @@ export async function availableReports(edrpou: string, baseUrl: string) {
     latest_year: years[0]?.year ?? null,
     years,
     files: {
-      latest: `${api}/companies/${edrpou}/reports/pdf?period=latest&forms=main`,
-      all_years: `${api}/companies/${edrpou}/reports/pdf?period=all&forms=main`,
+      latest: signed(`/api/companies/${edrpou}/reports/pdf?period=latest&forms=main`),
+      all_years: signed(`/api/companies/${edrpou}/reports/pdf?period=all&forms=main`),
     },
   };
 }

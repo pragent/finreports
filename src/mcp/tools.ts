@@ -7,7 +7,7 @@ import { FORM_FAMILIES, familyOf, isoDate, PUBLIC_TABLES } from "../forms.js";
 import { headOut, labeled, loadFiling } from "../reports.js";
 import { companyReports, companySummary, getCompany, listFilings, NotFoundError, searchCompanies } from "../service.js";
 import { companyYearPdf, NotFound } from "../pdf/service.js";
-import { config } from "../config.js";
+import { signedUrl } from "../auth.js";
 
 function ok(data: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
@@ -211,13 +211,13 @@ export function registerTools(server: McpServer): void {
         "PDF of a company's financial statements for one year, laid out like the official blank forms (НП(С)БО 1 / 25): " +
         "header with ЄДРПОУ, КАТОТТГ, КОПФГ, КВЕД; form tables with line codes, start/end of period columns, totals, " +
         "deductions in brackets; signatures. forms=\"main\": balance + income statement; \"all\": also cash flow and " +
-        "equity and the notes (Forms 5, 6). Always returns a public download link (url). delivery=\"both\" (default) also embeds the file as a " +
+        "equity and the notes (Forms 5, 6). Always returns a download link (url) that works without an API key for 7 days. delivery=\"both\" (default) also embeds the file as a " +
         "base64 application/pdf resource (typically 40–100 KB, i.e. a lot of context); use \"link\" when you only need to " +
         "give the user the link.",
       inputSchema: {
         edrpou: edrpouSchema,
         year: z.string().trim().regex(/^\d{4}$/),
-        forms: z.enum(["main", "all"]).default("main"),
+        forms: z.enum(["main", "notes", "all"]).default("main"),
         delivery: z.enum(["both", "link"]).default("both"),
       },
       annotations: READ_ONLY_HINTS,
@@ -230,7 +230,8 @@ export function registerTools(server: McpServer): void {
         if (err instanceof NotFound) return fail(`${err.message}. Use get_company to see available years.`);
         throw err;
       }
-      const url = `${config.publicBaseUrl}/reports/${edrpou}/${year}.pdf${forms === "all" ? "?forms=all" : ""}`;
+      // Signed link: opens without an API key for 7 days, so it can be given to the user.
+      const url = signedUrl(`/api/companies/${edrpou}/reports/pdf?period=${year}&forms=${forms}`);
       const meta = { url, filename: pdf.filename, size_bytes: pdf.buffer.length, forms: pdf.forms };
       const content: CallToolResult["content"] = [{ type: "text", text: JSON.stringify(meta) }];
       if (delivery === "both") {

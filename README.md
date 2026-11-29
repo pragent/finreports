@@ -2,7 +2,9 @@
 
 Public MCP server for the financial statements of Ukrainian companies, as filed to the State Tax Service (ДПС) and published as open data on [data.gov.ua](https://data.gov.ua/dataset/6456ef0c-985c-4bb7-bf9d-16831161b416): balance sheets, income statements, cash flow and other forms, reporting years 2021+.
 
-**MCP endpoint:** `https://finreports.molesenko.com/mcp` (Streamable HTTP, no auth, rate-limited).
+**MCP endpoint:** `https://finreports.molesenko.com/mcp?key=<API key>` (Streamable HTTP).
+
+**Access needs an API key** (`Authorization: Bearer <key>`, `X-API-Key: <key>` or `?key=<key>`); requests without one are refused with 401 by Caddy before they reach the app. PDF links returned by the API and MCP tools are signed and open without a key for 7 days. Keys: `npm run keys -- create "<name>" [--rate 120]`, `list`, `revoke <id>` (only the sha256 is stored; per-key rate limit).
 **PDF:** `https://finreports.molesenko.com/reports/<ЄДРПОУ>/<year>.pdf` (`?forms=all` adds cash flow and equity, `&download=1` to save).
 
 ## REST API

@@ -13,6 +13,7 @@ import { feedbackPool } from "../feedback/store.js";
 import { createMcpServer } from "../mcp/server.js";
 import { companyYearPdf, NotFound } from "../pdf/service.js";
 import { apiRoutes } from "./api.js";
+import { authHook, rateKey, rateMax } from "../auth.js";
 
 const landingHtml = readFileSync(resolve(import.meta.dirname, "..", "..", "public", "index.html"), "utf8");
 const startedAt = Date.now();
@@ -79,8 +80,11 @@ export async function buildApp(): Promise<FastifyInstance> {
     maxAge: 86_400,
   });
 
-  // Every route is rate-limited per client IP unless it opts out (health checks).
-  await app.register(rateLimit, { global: true, max: config.rateLimitPerMin, timeWindow: "1 minute" });
+  // Every route is rate-limited unless it opts out (health checks): per API key, using the key's
+  // own rate_per_min. Requests without a valid key are answered 401 by authHook first (cheap);
+  // floods of those are cut earlier, by Caddy and the pf firewall.
+  await app.register(rateLimit, { global: true, max: (req) => rateMax(req), keyGenerator: rateKey, timeWindow: "1 minute" });
+  app.addHook("onRequest", authHook);
 
   await app.register(swagger, {
     openapi: {
@@ -90,10 +94,20 @@ export async function buildApp(): Promise<FastifyInstance> {
         version: config.version,
         description:
           "Фінансова звітність підприємств України (відкриті дані ДПС, data.gov.ua). Суми в тис. грн, як подано до ДПС. " +
-          "Звітність підписана за офіційними бланками НП(С)БО 1 / 25. MCP-сервер з тими ж даними: `/mcp`.",
+          "Звітність підписана за офіційними бланками НП(С)БО 1 / 25. MCP-сервер з тими ж даними: `/mcp`.\n\n" +
+          "**Доступ за API-ключем**: заголовок `Authorization: Bearer <ключ>`, `X-API-Key` або параметр `?key=`. " +
+          "Посилання на PDF у відповідях підписані й діють 7 днів без ключа. Кнопка **Authorize** — щоб пробувати запити тут.",
         license: { name: "MIT" },
       },
       servers: [{ url: config.publicBaseUrl }],
+      components: {
+        securitySchemes: {
+          bearer: { type: "http", scheme: "bearer", description: "Authorization: Bearer <API key>" },
+          apiKeyHeader: { type: "apiKey", in: "header", name: "X-API-Key" },
+          apiKeyQuery: { type: "apiKey", in: "query", name: "key" },
+        },
+      },
+      security: [{ bearer: [] }, { apiKeyHeader: [] }, { apiKeyQuery: [] }],
       tags: [
         { name: "Компанії", description: "Пошук і картка компанії" },
         { name: "Звітність", description: "Звітність у JSON" },

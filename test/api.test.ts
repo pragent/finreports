@@ -14,7 +14,9 @@ describe.skipIf(!dbUp)("REST API", () => {
   });
   afterAll(async () => app?.close());
 
-  const get = (url: string) => app.inject({ method: "GET", url });
+  const KEY = String(process.env.STATIC_API_KEYS);
+  const get = (url: string) => app.inject({ method: "GET", url, headers: { authorization: `Bearer ${KEY}` } });
+  const anon = (url: string, remoteAddress = "203.0.113.7") => app.inject({ method: "GET", url, remoteAddress });
 
   it("searches companies", async () => {
     const res = await get(`/api/companies?q=${encodeURIComponent("нова пошта")}&limit=3`);
@@ -34,9 +36,9 @@ describe.skipIf(!dbUp)("REST API", () => {
     const body = res.json();
     expect(body.latest_year).toBe("2025");
     const y = body.years.find((x: any) => x.year === "2025");
-    expect(y.files.main).toContain(`/api/companies/${NP}/reports/pdf?period=2025&forms=main`);
+    expect(y.files.main).toMatch(new RegExp(`/api/companies/${NP}/reports/pdf\\?.*period=2025.*sig=`));
     expect(y.files.notes).toContain("forms=notes");
-    expect(y.forms.some((f: any) => f.form_code === "S0100115" && f.pdf.endsWith(`/api/filings/${f.filing_id}/pdf`))).toBe(true);
+    expect(y.forms.some((f: any) => f.form_code === "S0100115" && f.pdf.includes(`/api/filings/${f.filing_id}/pdf?`))).toBe(true);
     expect(JSON.stringify(body)).not.toContain("values");
   });
 
@@ -89,7 +91,7 @@ describe.skipIf(!dbUp)("REST API", () => {
   });
 
   it("sends security headers and CORS, hides internals in errors", async () => {
-    const res = await app.inject({ method: "GET", url: `/api/companies/${NP}`, headers: { origin: "https://example.org" } });
+    const res = await app.inject({ method: "GET", url: `/api/companies/${NP}`, headers: { origin: "https://example.org", authorization: `Bearer ${KEY}` } });
     expect(res.headers["access-control-allow-origin"]).toBe("*");
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
     expect(res.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
@@ -97,6 +99,35 @@ describe.skipIf(!dbUp)("REST API", () => {
     const nf = await get("/nope");
     expect(nf.statusCode).toBe(404);
     expect(nf.json()).toEqual({ statusCode: 404, error: "Not Found", message: "GET /nope not found" });
+  });
+
+  it("rejects requests without a valid key", async () => {
+    const none = await anon(`/api/companies/${NP}`);
+    expect(none.statusCode).toBe(401);
+    expect(none.headers["www-authenticate"]).toMatch(/Bearer/);
+    expect((await app.inject({ method: "GET", url: `/api/companies/${NP}`, headers: { authorization: "Bearer wrong-key-000000000000" } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/mcp", payload: {} })).statusCode).toBe(401);
+    expect((await anon("/health")).statusCode).toBe(401); // health is open only from localhost
+  });
+
+  it("accepts the key as Bearer, X-API-Key or ?key=", async () => {
+    expect((await app.inject({ method: "GET", url: `/api/companies/${NP}`, headers: { "x-api-key": KEY } })).statusCode).toBe(200);
+    expect((await anon(`/api/companies/${NP}?key=${KEY}`)).statusCode).toBe(200);
+  });
+
+  it("keeps docs and the landing page public", async () => {
+    expect((await anon("/")).statusCode).toBe(200);
+    expect((await anon("/api/docs")).statusCode).toBe(200);
+    expect((await anon("/api/openapi.json")).json().components.securitySchemes.bearer).toBeDefined();
+  });
+
+  it("opens signed PDF links without a key, rejects tampered or expired ones", async () => {
+    const link = (await get(`/api/companies/${NP}/available`)).json().files.latest as string;
+    const path = link.replace(/^https?:\/\/[^/]+/, "");
+    expect((await anon(path)).statusCode).toBe(200);
+    expect((await anon(path.replace("forms=main", "forms=all"))).statusCode).toBe(401);
+    expect((await anon(path.replace(/exp=\d+/, "exp=1000"))).statusCode).toBe(401);
+    expect((await anon(path.replace(`/companies/${NP}/`, "/companies/00135390/"))).statusCode).toBe(401);
   });
 
   it("reports health with both databases", async () => {

@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "feedback": "node dist/feedback/cli.js",
-    "import": "node dist/importer/run.js"
+    "import": "node dist/importer/run.js",
+    "keys": "node dist/auth-cli.js"
   },
   "license": "MIT",
   "type": "module",

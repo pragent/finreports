@@ -31,7 +31,7 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     const addr = app.server.address();
     base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
     client = new Client({ name: "test", version: "0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${process.env.STATIC_API_KEYS}` } } }));
   });
 
   afterAll(async () => {
@@ -159,7 +159,10 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     const res = (await client.callTool({ name: "get_report_pdf", arguments: { edrpou: "31316718", year: "2025" } })) as any;
     expect(res.isError).toBeFalsy();
     const meta = JSON.parse(res.content[0].text);
-    expect(meta.url).toMatch(/\/reports\/31316718\/2025\.pdf$/);
+    expect(meta.url).toMatch(/\/api\/companies\/31316718\/reports\/pdf\?.*sig=/);
+    // the signed link opens without an API key
+    const signed = await fetch(meta.url.replace(/^https?:\/\/[^/]+/, base));
+    expect(signed.status).toBe(200);
     const blob = res.content[1].resource;
     expect(blob.mimeType).toBe("application/pdf");
     const bytes = Buffer.from(blob.blob, "base64");
@@ -170,12 +173,14 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
   });
 
   it("serves the PDF over HTTP and 404s for missing years", async () => {
-    const res = await fetch(`${base}/reports/31316718/2025.pdf?forms=all`);
+    const keyed = { headers: { "x-api-key": String(process.env.STATIC_API_KEYS) } };
+    const res = await fetch(`${base}/reports/31316718/2025.pdf?forms=all`, keyed);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
-    expect((await fetch(`${base}/reports/31316718/1999.pdf`)).status).toBe(404);
-    expect((await fetch(`${base}/reports/abc/2025.pdf`)).status).toBe(400);
+    expect((await fetch(`${base}/reports/31316718/1999.pdf`, keyed)).status).toBe(404);
+    expect((await fetch(`${base}/reports/abc/2025.pdf`, keyed)).status).toBe(400);
+    expect((await fetch(`${base}/reports/31316718/2025.pdf`)).status).toBe(401);
   });
 
   it("list_filings filters by year", async () => {

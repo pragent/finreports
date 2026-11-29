@@ -55,7 +55,7 @@ describe.skipIf(!dbUp)("submit_feedback over MCP", () => {
     const addr = app.server.address();
     const port = typeof addr === "object" && addr ? addr.port : 0;
     client = new Client({ name: "test", version: "0" });
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { requestInit: { headers: { authorization: `Bearer ${process.env.STATIC_API_KEYS}` } } }));
   });
 
   afterAll(async () => {

@@ -1,22 +1,53 @@
-# Add to ~/homebrew/etc/Caddyfile on the Mac mini, then: caddy reload --config ~/homebrew/etc/Caddyfile
+# finreports block for ~/homebrew/etc/Caddyfile on the Mac mini. Apply:
+#   caddy validate --config ~/homebrew/etc/Caddyfile && caddy reload --config ~/homebrew/etc/Caddyfile
+#
+# Recommended global options (top of the Caddyfile; apply to every site):
+#   {
+#   	servers {
+#   		timeouts {
+#   			read_header 10s
+#   			idle 2m
+#   		}
+#   		max_header_size 32KB
+#   	}
+#   }
 finreports.molesenko.com {
 	encode zstd gzip
 	request_body {
 		max_size 2MB
 	}
 	header -Server
-	reverse_proxy 127.0.0.1:3100 {
-		transport http {
-			dial_timeout 5s
-			response_header_timeout 90s
+
+	# No API key, no signed link and not a public page: answer 401 here, Node never sees it.
+	@nokey {
+		not path / /favicon.ico /api/docs /api/docs/* /api/openapi.json
+		not header Authorization "Bearer *"
+		not header X-API-Key *
+		not query key=*
+		not query sig=*
+	}
+	handle @nokey {
+		header Content-Type "application/json; charset=utf-8"
+		header WWW-Authenticate "Bearer realm=\"finreports\""
+		respond `{"statusCode":401,"error":"Unauthorized","message":"API key required: Authorization: Bearer <key>, X-API-Key header or ?key="}` 401
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3100 {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 90s
+			}
 		}
 	}
+
 	# App down or restarting: answer clearly instead of a bare 502
 	handle_errors 502 503 504 {
 		header Content-Type "application/json; charset=utf-8"
 		header Retry-After 30
 		respond `{"statusCode":503,"error":"Service Unavailable","message":"Сервіс тимчасово недоступний, спробуйте за хвилину"}` 503
 	}
+
 	log {
 		output file /Users/molesenko/apps/finreports/var/caddy-access.log {
 			roll_size 10MiB
