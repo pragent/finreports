@@ -182,8 +182,9 @@ export function registerTools(server: McpServer): void {
         "Figures of one filing (filing_id from get_company / list_filings), in thousands of UAH. Default format " +
         "\"labeled\": the report as on the official form — sections with column names and lines {code, name, values: " +
         "{column_number: value}} (only lines that were filled in). \"raw\": the source columns as {tag: value}, e.g. a1300 / " +
-        "b1300 on Form 1. Forms 5 and 6 (notes) are always raw tags. Zero is reported as \"0\"; values in brackets " +
-        "on the form (negative: true) are deductions reported as positive numbers.",
+        "b1300 on Form 1, a01 / b01 or a1410_3 on Form 5. Zero is reported as \"0\"; values in brackets " +
+        "on the form (negative: true) are deductions reported as positive numbers. Notes (Forms 5 and 6) are labelled the " +
+        "same way; lines and segments the company named itself carry that name.",
       inputSchema: {
         filing_id: z.number().int().positive(),
         format: z.enum(["labeled", "raw"]).default("labeled"),
@@ -208,18 +209,24 @@ export function registerTools(server: McpServer): void {
       description:
         "Financial statements a company filed for one reporting year, labelled as on the official forms (line names, " +
         "codes, column names), in thousands of UAH. forms=\"main\" (default) returns the balance sheet and income " +
-        "statement (full Forms 1 and 2, or the small/micro-company forms); \"all\" adds cash flow (3 / 3-н) and " +
-        "equity (4). Asset-management companies get one set per fund.",
+        "statement (full Forms 1 and 2, or the small/micro-company forms); \"notes\" returns the notes: Form 5 (intangible " +
+        "and fixed assets movement, capital and financial investments, other income and expenses, cash, provisions, inventories, " +
+        "receivables by age, income tax, biological assets) and Form 6 (segment information, columns named after the company's " +
+        "segments); \"all\" returns everything incl. cash flow (3 / 3-н) and equity (4). Asset-management companies get one set per fund.",
       inputSchema: {
         edrpou: edrpouSchema,
         year: z.string().trim().regex(/^\d{4}$/),
-        forms: z.enum(["main", "all"]).default("main"),
+        forms: z.enum(["main", "notes", "all"]).default("main"),
         include_zero: z.boolean().default(false).describe("Also return lines where every value is 0 (omitted by default)"),
       },
       annotations: READ_ONLY_HINTS,
     },
     safe(async ({ edrpou, year, forms, include_zero }) => {
-      const want = forms === "main" ? ["001", "002", "100", "110"] : ["001", "002", "003", "033", "040", "100", "110"];
+      const want = {
+        main: ["001", "002", "100", "110"],
+        notes: ["050", "060"],
+        all: ["001", "002", "003", "033", "040", "050", "060", "100", "110"],
+      }[forms];
       const filings = (await loadYear(edrpou, year)).filter((f) => want.includes(f.family.sub));
       if (!filings.length) return fail(`No ${forms === "main" ? "balance / income statement " : ""}filings for ЄДРПОУ ${edrpou} in ${year}. Use get_company to see available years.`);
       const head = filings[0]!.head;
@@ -268,7 +275,7 @@ export function registerTools(server: McpServer): void {
         "PDF of a company's financial statements for one year, laid out like the official blank forms (НП(С)БО 1 / 25): " +
         "header with ЄДРПОУ, КАТОТТГ, КОПФГ, КВЕД; form tables with line codes, start/end of period columns, totals, " +
         "deductions in brackets; signatures. forms=\"main\": balance + income statement; \"all\": also cash flow and " +
-        "equity. Always returns a public download link (url). delivery=\"both\" (default) also embeds the file as a " +
+        "equity and the notes (Forms 5, 6). Always returns a public download link (url). delivery=\"both\" (default) also embeds the file as a " +
         "base64 application/pdf resource (typically 40–100 KB, i.e. a lot of context); use \"link\" when you only need to " +
         "give the user the link.",
       inputSchema: {

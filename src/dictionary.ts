@@ -1,21 +1,33 @@
 /**
  * Line dictionaries of the report forms (data/forms/<family>.json, built by
- * tools/forms/build_dictionaries.py from НП(С)БО 1 / 25 and ДПС's field descriptions).
- * Turns raw lineitems columns (a1300, b1300, a3195_3, ...) into labelled report lines.
+ * tools/forms/build_dictionaries.py from НП(С)БО 1 / 25 and ДПС's field descriptions, and
+ * tools/forms/build_notes_5_6.py for the notes, forms 5 and 6).
+ * Turns raw lineitems columns / tags (a1300, b1300, a3195_3, b01, n2, ...) into labelled lines.
+ *
+ * Cell tag = column.tag with "{code}" → line code and "{key}" → row.key (or the code).
+ * Names may contain {tag} placeholders filled from the filing itself (e.g. segment names
+ * {s1}…{s18} on form 6), with placeholder_defaults when the filing leaves them empty; a row
+ * with name_tag takes its name from that tag (lines the company names itself).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 export interface DictColumn {
   col: string;
-  /** DB column template, e.g. "a{code}" or "b{code}_3" */
+  /** DB column / tag template, e.g. "a{code}", "b{code}_3", "c{key}" */
   tag: string;
   name: string;
+  /** values of this column are shown in brackets on the form (deductions) */
+  negative?: boolean;
 }
 
 export interface DictRow {
   code?: string;
+  /** tag key when it differs from the code (form 5: row 010 → "01") */
+  key?: string;
   name: string;
+  /** tag holding the name the company gave this line */
+  name_tag?: string;
   full_name?: string;
   level?: number;
   heading?: boolean;
@@ -40,6 +52,7 @@ export interface FormDictionary {
   source: string;
   columns: DictColumn[];
   header_fields?: Record<string, string>;
+  placeholder_defaults?: Record<string, string>;
   sections: DictSection[];
 }
 
@@ -83,9 +96,32 @@ export interface LabeledReport {
   unlabeled: Record<string, unknown>;
 }
 
-function str(v: unknown): string | null {
+export function str(v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;
-  return String(v);
+  const s = String(v);
+  return s.trim() === "" ? null : s;
+}
+
+/** DB column / tag of one cell. */
+export function cellTag(column: DictColumn, row: DictRow): string {
+  return column.tag.replace("{code}", row.code ?? "").replace("{key}", row.key ?? row.code ?? "");
+}
+
+/** Fill {tag} placeholders from the filing. */
+export function fill(text: string, dict: FormDictionary, raw: Record<string, unknown>): string {
+  return text.replace(/\{([a-z0-9_]+)\}/g, (_, tag: string) => str(raw[tag])?.trim() ?? dict.placeholder_defaults?.[tag] ?? "…");
+}
+
+/** Line name as on the form: the company's own name for name_tag lines, else the dictionary's. */
+export function rowName(row: DictRow, raw: Record<string, unknown>): string {
+  return (row.name_tag ? str(raw[row.name_tag])?.trim() : null) ?? row.name;
+}
+
+/** Every tag a dictionary uses for something other than a value cell. */
+function nonCellTags(dict: FormDictionary): Set<string> {
+  const tags = new Set<string>(["id", "filing_id", "extra_fields", ...Object.keys(dict.header_fields ?? {}), ...Object.keys(dict.placeholder_defaults ?? {})]);
+  for (const sec of dict.sections) for (const r of sec.rows) if (r.name_tag) tags.add(r.name_tag);
+  return tags;
 }
 
 export interface LabelOptions {
@@ -102,7 +138,7 @@ export function labelFiling(family: string, raw: Record<string, unknown>, opts: 
   const { includeEmpty = false, includeZero = includeEmpty } = opts;
   const dict = DICTIONARIES.get(family);
   if (!dict) return null;
-  const used = new Set<string>(["id", "filing_id", "extra_fields", ...Object.keys(dict.header_fields ?? {})]);
+  const used = nonCellTags(dict);
   const sections: LabeledSection[] = [];
   for (const sec of dict.sections) {
     const cols = sec.columns ?? dict.columns;
@@ -111,7 +147,7 @@ export function labelFiling(family: string, raw: Record<string, unknown>, opts: 
       if (!row.code) continue;
       const values: Record<string, string> = {};
       for (const c of cols) {
-        const key = c.tag.replace("{code}", row.code);
+        const key = cellTag(c, row);
         used.add(key);
         const v = str(raw[key]);
         if (v !== null) values[c.col] = v;
@@ -119,14 +155,18 @@ export function labelFiling(family: string, raw: Record<string, unknown>, opts: 
       const vals = Object.values(values);
       if (!includeEmpty && vals.length === 0) continue;
       if (!includeZero && vals.length > 0 && vals.every(isZero)) continue;
-      const line: LabeledLine = { code: row.code, name: row.name, level: row.level ?? 0, values };
+      const line: LabeledLine = { code: row.code, name: rowName(row, raw), level: row.level ?? 0, values };
       if (row.full_name) line.full_name = row.full_name;
       if (row.total) line.total = true;
       if (row.negative) line.negative = true;
       lines.push(line);
     }
     if (lines.length || includeEmpty) {
-      sections.push({ title: sec.title, columns: Object.fromEntries(cols.map((c) => [c.col, c.name])), lines });
+      sections.push({
+        title: fill(sec.title, dict, raw),
+        columns: Object.fromEntries(cols.map((c) => [c.col, fill(c.name, dict, raw)])),
+        lines,
+      });
     }
   }
   const unlabeled: Record<string, unknown> = {};
@@ -139,9 +179,10 @@ export function numberAt(family: string, raw: Record<string, unknown>, code: str
   const dict = DICTIONARIES.get(family);
   if (!dict) return null;
   const sec = dict.sections.find((s) => s.rows.some((r) => r.code === code));
+  const row = sec?.rows.find((r) => r.code === code);
   const column = (sec?.columns ?? dict.columns).find((c) => c.col === col);
-  if (!column) return null;
-  const v = str(raw[column.tag.replace("{code}", code)]);
+  if (!column || !row) return null;
+  const v = str(raw[cellTag(column, row)]);
   if (v === null) return null;
   const n = Number(v.replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(n) ? n : null;

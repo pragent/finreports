@@ -23,7 +23,7 @@ async function loadRaw(fam: FormFamily, filingId: number): Promise<Record<string
   const raw: Record<string, unknown> = {};
   if (fam.storage === "eav") {
     const res = await readOnly(`SELECT tag, value_text, value_num FROM ${fam.table} WHERE filing_id = $1 ORDER BY tag`, [filingId]);
-    for (const r of res.rows) raw[String(r.tag).toLowerCase()] = r.value_num ?? r.value_text;
+    for (const r of res.rows) raw[String(r.tag).toLowerCase()] = r.value_text ?? r.value_num; // as reported
     return raw;
   }
   const res = await readOnly(`SELECT * FROM ${fam.table} WHERE filing_id = $1`, [filingId]);

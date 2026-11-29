@@ -4,7 +4,7 @@ import { renderReportPdf, type PdfResult } from "./report.js";
 
 export const PDF_FORM_SETS = {
   main: ["001", "002", "100", "110"],
-  all: ["001", "002", "003", "033", "040", "100", "110"],
+  all: ["001", "002", "003", "033", "040", "050", "060", "100", "110"],
 } as const;
 
 export type PdfFormSet = keyof typeof PDF_FORM_SETS;

@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import pdfmake from "pdfmake";
 import { config } from "../config.js";
-import { DICTIONARIES, type DictColumn, type DictRow, type FormDictionary } from "../dictionary.js";
+import { cellTag, DICTIONARIES, fill, rowName, str, type DictColumn, type DictRow, type FormDictionary } from "../dictionary.js";
 import { isoDate } from "../forms.js";
 import type { LoadedFiling } from "../reports.js";
 import type { Row } from "../db.js";
@@ -28,7 +28,7 @@ pdfmake.setUrlAccessPolicy(() => false);
 pdfmake.setLocalAccessPolicy((p) => p.startsWith(fontDir));
 
 const MONTHS = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
-const FAMILY_ORDER = ["001", "002", "003", "033", "040", "100", "110"];
+const FAMILY_ORDER = ["001", "002", "003", "033", "040", "050", "060", "100", "110"];
 
 /** "54153003" → "54 153 003", "1097.9" → "1 097,9" (no-break spaces; Roboto has no U+202F). */
 export function formatAmount(v: string): string {
@@ -39,8 +39,8 @@ export function formatAmount(v: string): string {
   return `${m[1]}${int}${m[3] !== undefined ? `,${m[3]}` : ""}`;
 }
 
-function cellValue(raw: Record<string, unknown>, tag: string, code: string, negative: boolean): string {
-  const v = raw[tag.replace("{code}", code)];
+function cellValue(raw: Record<string, unknown>, tag: string, negative: boolean): string {
+  const v = raw[tag];
   if (v === null || v === undefined || v === "") return "";
   const s = formatAmount(String(v));
   // Deduction lines are printed in brackets. Filers disagree on the sign (most enter a positive
@@ -102,7 +102,7 @@ function formTable(dict: FormDictionary, rows: DictRow[], columns: DictColumn[],
   const head = [
     { text: firstHeader, bold: true, alignment: "center" },
     { text: "Код рядка", bold: true, alignment: "center" },
-    ...columns.map((c) => ({ text: c.name, bold: true, alignment: "center" })),
+    ...columns.map((c) => ({ text: fill(c.name, dict, raw), bold: true, alignment: "center" })),
   ];
   const numbers = Array.from({ length: nCols + 2 }, (_, i) => ({ text: String(i + 1), alignment: "center", fontSize: 7, color: "#555" }));
   const body: unknown[][] = [head, numbers];
@@ -112,20 +112,30 @@ function formTable(dict: FormDictionary, rows: DictRow[], columns: DictColumn[],
       continue;
     }
     const code = r.code!;
-    const cells = columns.map((c) => ({ text: cellValue(raw, c.tag, code, Boolean(r.negative)), alignment: "right", noWrap: true }));
+    const cells = columns.map((c) => ({ text: cellValue(raw, cellTag(c, r), Boolean(r.negative || c.negative)), alignment: "right", noWrap: nCols <= 8 }));
     // Additional articles (НП(С)БО 1, додаток 3) are printed only when they carry a non-zero amount.
     if (r.additional && cells.every((c) => c.text === "" || /^-?0([.,]0+)?$/.test(c.text))) continue;
     body.push([
-      { text: r.name, bold: Boolean(r.total), margin: [(r.level ?? 0) * 10, 0, 0, 0] },
+      { text: rowName(r, raw), bold: Boolean(r.total), margin: [(r.level ?? 0) * 10, 0, 0, 0] },
       { text: code, alignment: "center", bold: Boolean(r.total) },
       ...cells.map((c) => ({ ...c, bold: Boolean(r.total) })),
     ]);
   }
-  const valueWidth = nCols > 4 ? 58 : nCols > 2 ? 70 : 92;
+  // Portrait A4 leaves ~529 pt, landscape ~776 pt; very wide tables (notes: up to 17 value
+  // columns) get a fixed name column and small type.
+  // Widths exclude cell padding (left + right), which is 2+2 pt for wide tables and 4+4 pt otherwise:
+  // 16 value columns: 105 + 22 + 16×32 + 18×4 = 711 pt of the 776 available in landscape.
+  const tight = nCols > 10;
+  const valueWidth = tight ? 32 : nCols > 6 ? 44 : nCols > 4 ? 58 : nCols > 2 ? 70 : 92;
+  const nameWidth = tight ? 105 : "*";
+  const pad = tight ? 2 : 4;
   return {
-    table: { headerRows: 2, widths: ["*", 34, ...Array(nCols).fill(valueWidth)], body, dontBreakRows: true },
-    layout: { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => "#888", vLineColor: () => "#888", paddingTop: () => 1.5, paddingBottom: () => 1.5 },
-    fontSize: nCols > 4 ? 7 : 8,
+    table: { headerRows: 2, widths: [nameWidth, tight ? 22 : 34, ...Array(nCols).fill(valueWidth)], body, dontBreakRows: true },
+    layout: {
+      hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => "#888", vLineColor: () => "#888",
+      paddingTop: () => 1.5, paddingBottom: () => 1.5, paddingLeft: () => pad, paddingRight: () => pad,
+    },
+    fontSize: nCols > 10 ? 5.5 : nCols > 4 ? 7 : 8,
     margin: [0, 0, 0, 10],
   };
 }
@@ -133,7 +143,11 @@ function formTable(dict: FormDictionary, rows: DictRow[], columns: DictColumn[],
 function formBlock(company: Row, f: LoadedFiling, first: boolean): unknown[] {
   const dict = DICTIONARIES.get(f.family.sub);
   if (!dict) return [];
-  const wide = dict.columns.length > 4;
+  const notes = dict.family === "050" || dict.family === "060";
+  // Notes: print only sections with at least one value.
+  const sections = notes ? dict.sections.filter((sec) => sec.rows.some((r) => r.code && (sec.columns ?? dict.columns).some((c) => str(f.raw[cellTag(c, r)]) !== null))) : dict.sections;
+  if (!sections.length) return [];
+  const wide = Math.max(...sections.map((s) => (s.columns ?? dict.columns).length)) > 4;
   const out: unknown[] = [];
   const units = f.family.sub === "100" || f.family.sub === "110" ? "тис. грн з одним десятковим знаком" : "тис. грн без десяткового знака";
   const breakOpts = first ? {} : { pageBreak: "before" };
@@ -153,11 +167,11 @@ function formBlock(company: Row, f: LoadedFiling, first: boolean): unknown[] {
   if (f.head.fund_code) out.push({ text: `Фонд: ${String(f.head.fund_name ?? "")} (код ${String(f.head.fund_code)})`, fontSize: 8, margin: [0, 0, 0, 6] });
 
   const sectionsByForm = new Map<string, { title: string; columns: DictColumn[]; rows: DictRow[]; firstHeader: string }[]>();
-  for (const sec of dict.sections) {
+  for (const sec of sections) {
     // "1. Баланс (Форма № 1-м): Актив" → form part "1. Баланс (Форма № 1-м)", table header "Актив"
     const m = /^(.*\)):\s*(.+)$/.exec(sec.title);
     const part = m ? m[1]! : sec.title.startsWith("2.") ? sec.title : dict.form;
-    const firstHeader = m ? m[2]! : dict.family === "001" ? sec.title : "Стаття";
+    const firstHeader = m ? m[2]! : dict.family === "001" ? sec.title : notes ? "Найменування показника" : "Стаття";
     const list = sectionsByForm.get(part) ?? [];
     list.push({ title: sec.title, columns: sec.columns ?? dict.columns, rows: sec.rows, firstHeader });
     sectionsByForm.set(part, list);
@@ -176,7 +190,7 @@ function formBlock(company: Row, f: LoadedFiling, first: boolean): unknown[] {
       margin: [0, 2, 0, 6],
     });
     for (const sec of secs) {
-      if (dict.family === "002" && sec.title) out.push({ text: sec.title, bold: true, fontSize: 9, margin: [0, 2, 0, 4] });
+      if ((dict.family === "002" || notes) && sec.title) out.push({ text: fill(sec.title, dict, f.raw), bold: true, fontSize: 9, margin: [0, 2, 0, 4] });
       out.push(formTable(dict, sec.rows, sec.columns, sec.firstHeader, f.raw));
     }
   }

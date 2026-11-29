@@ -126,6 +126,21 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     expect(fullLines.some((l: any) => l.code === "2010")).toBe(true);
   });
 
+  // ДСГП «Ліси України» (44768034), 2024: Forms 5 and 6 with named segments and custom lines.
+  it("get_financial_report labels the notes (forms 5 and 6)", async () => {
+    const out = json(await client.callTool({ name: "get_financial_report", arguments: { edrpou: "44768034", year: "2024", forms: "notes" } }));
+    const f5 = out.reports.find((r: any) => r.form === "Форма № 5");
+    const f6 = out.reports.find((r: any) => r.form === "Форма № 6");
+    expect(f5.unlabeled).toEqual({});
+    expect(f6.unlabeled).toEqual({});
+    const intangibles = f5.sections.find((s: any) => s.title === "I. Нематеріальні активи");
+    expect(intangibles.columns["14"]).toBe("Залишок на кінець року: первісна (переоцінена) вартість");
+    expect(intangibles.lines.find((l: any) => l.code === "010").values["3"]).toBe("26323");
+    const seg = f6.sections[0];
+    expect(seg.columns["3"]).toBe("Карпатський лісовий офіс: звітний рік");
+    expect(seg.lines.find((l: any) => l.code === "203")?.name).toBe("запаси");
+  });
+
   it("get_financial_summary computes key figures", async () => {
     const out = json(await client.callTool({ name: "get_financial_summary", arguments: { edrpou: "31316718" } }));
     const y = out.years.find((m: any) => m.year === "2025");

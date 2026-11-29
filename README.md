@@ -11,7 +11,7 @@ Public MCP server for the financial statements of Ukrainian companies, as filed 
 |---|---|
 | `search_companies` | Find companies by name fragment (typo-tolerant) or ЄДРПОУ prefix; filters by КВЕД, oblast and year |
 | `get_financial_summary` | Revenue, net profit, total assets and equity for every year |
-| `get_financial_report` | Statements for a year, labelled as on the official forms (line names, codes, columns) |
+| `get_financial_report` | Statements for a year, labelled as on the official forms (line names, codes, columns); `forms: "notes"` for Form 5 (notes) and Form 6 (segments) |
 | `get_report_pdf` | The statements as a PDF laid out like the official blank forms: download link, optionally the file itself (base64) |
 | `get_company` | Company card and its authoritative filings |
 | `list_filings` | Filings of a company, optionally with superseded resubmissions |
