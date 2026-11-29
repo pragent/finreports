@@ -1,0 +1,16 @@
+# pf anchor "finreports" — connection flood protection for the public ports of the Mac mini.
+# Installed by deploy/pf/install.sh into /etc/pf.anchors/finreports.
+#
+# Any single address that opens more than 40 new connections in 10 s, or holds more than 100 at
+# once, to ports 80/443 is put into <fr_abusers>; its connections are dropped and further packets
+# blocked in the kernel, before Caddy or the app see them. Entries expire after 1 hour
+# (com.molesenko.pf-expire). The home LAN and loopback are never limited.
+
+table <fr_lan> const { 127.0.0.0/8, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12 }
+table <fr_abusers> persist
+
+block drop in quick proto tcp from <fr_abusers> to any port { 80, 443 }
+
+pass in quick proto tcp from <fr_lan> to any port { 80, 443 }
+pass in quick proto tcp from any to any port { 80, 443 } flags S/SA keep state \
+	(max-src-conn 100, max-src-conn-rate 40/10, overload <fr_abusers> flush global)

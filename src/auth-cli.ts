@@ -31,7 +31,7 @@ async function main() {
       ]);
       console.log(`key #${r.rows[0].id} "${name}" (${rate}/min) — shown only now, store it safely:\n${key}`);
     } else if (cmd === "list") {
-      const r = await db.query("SELECT id, name, key_prefix, rate_per_min, created_at::date AS created, revoked_at::date AS revoked, note FROM api_keys ORDER BY id");
+      const r = await db.query("SELECT id, name, key_prefix, rate_per_min, to_char(created_at, 'YYYY-MM-DD') AS created, to_char(revoked_at, 'YYYY-MM-DD') AS revoked, note FROM api_keys ORDER BY id");
       for (const k of r.rows) console.log(`#${k.id}\t${k.key_prefix}…\t${k.rate_per_min}/min\t${k.created}\t${k.revoked ? `REVOKED ${k.revoked}` : "active"}\t${k.name}${k.note ? ` (${k.note})` : ""}`);
       if (!r.rows.length) console.log("no keys");
     } else if (cmd === "revoke") {
