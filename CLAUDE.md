@@ -24,7 +24,7 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `companies` is a materialized view (migration 001); refresh it after each import.
 
 ## Feedback workflow
-When asked to review feedback: on the server run `ssh mini 'cd ~/apps/finreports && npm run -s feedback -- export --status new'`, reproduce each report with the tools/args in `steps`, then fix, release, and mark it `status <id> done --resolved-in vX.Y.Z`.
+When asked to review feedback: on the server run `ssh mini 'cd ~/apps/finreports && PATH=$HOME/.local/lib/node-v24.21.0/bin:$PATH npm run -s feedback -- export --status new'`, reproduce each report with the tools/args in `steps`, then fix, release, and mark it `status <id> done --resolved-in vX.Y.Z`.
 
 ## Rules
 - The server connects as `finreports_ro` (read-only role). Schema changes go in a new migration file, additive only — auto-deploy does not roll migrations back.

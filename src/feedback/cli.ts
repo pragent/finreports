@@ -7,7 +7,7 @@
  *   npm run feedback -- export [--status ...]          # JSON lines, for bulk review
  *   npm run feedback -- test-telegram                  # send a test message to TELEGRAM_CHAT_ID
  *
- * On the server: ssh mini 'cd ~/apps/finreports && npm run -s feedback -- list'
+ * On the server: ssh mini 'cd ~/apps/finreports && PATH=$HOME/.local/lib/node-v24.21.0/bin:$PATH npm run -s feedback -- list'
  */
 import pg from "pg";
 import { config } from "../config.js";
