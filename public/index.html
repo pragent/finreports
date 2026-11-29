@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Фінзвітність ДПС — MCP</title>
+<style>
+  :root { --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --card: #fff; --line: #e7e5e4; --accent: #1d4ed8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0c0a09; --fg: #f5f5f4; --muted: #a8a29e; --card: #1c1917; --line: #292524; --accent: #93c5fd; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 56px 16px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+  p { color: var(--muted); margin: 0 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 24px 0; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  .url { font-size: 16px; color: var(--accent); }
+  small { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Фінансова звітність підприємств України</h1>
+  <p>Відкриті дані ДПС з data.gov.ua: баланси, звіти про фінансові результати, рух коштів та інші форми за 2021–2025 роки. Доступ через MCP для AI-асистентів.</p>
+  <div class="card">
+    <small>Адреса MCP-сервера (Streamable HTTP)</small><br>
+    <code class="url">{{BASE_URL}}/mcp</code>
+  </div>
+  <p>Додайте цю адресу як віддалений MCP-сервер у вашому клієнті (Claude, Cursor тощо) і запитайте, наприклад: «Знайди «Нову пошту» і покажи її виручку та чистий прибуток за 2025 рік».</p>
+  <small>Джерело: <a href="https://data.gov.ua/" style="color:var(--accent)">data.gov.ua</a>. Дані наводяться як подані до ДПС, без перевірки.</small>
+</main>
+</body>
+</html>

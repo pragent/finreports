@@ -1,0 +1,43 @@
+# finreports
+
+Public MCP server for the financial statements of Ukrainian companies, as filed to the State Tax Service (ДПС) and published as open data on [data.gov.ua](https://data.gov.ua/dataset/6456ef0c-985c-4bb7-bf9d-16831161b416): balance sheets, income statements, cash flow and other forms, reporting years 2021+.
+
+**MCP endpoint:** `https://finreports.molesenko.com/mcp` (Streamable HTTP, no auth, rate-limited).
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `search_companies` | Find companies by name fragment (typo-tolerant) or ЄДРПОУ prefix; filters by КВЕД and year |
+| `get_company` | Company card and its authoritative filings |
+| `list_filings` | Filings of a company, optionally with superseded resubmissions |
+| `get_filing_data` | All figures of one filing as `{line_code: value}` |
+| `list_tables`, `describe_table` | Schema for `run_sql` |
+| `run_sql` | One read-only SQL query, row-capped and time-limited |
+
+## Run locally
+
+Needs Node 24+ and PostgreSQL with the `fin_report_govua` database.
+
+```bash
+npm ci
+cp .env.example .env     # point DATABASE_URL / ADMIN_DATABASE_URL at your database
+npm run build && npm run migrate
+npm run dev              # http://localhost:3100, MCP at /mcp
+npm test                 # unit tests + end-to-end MCP tests (skipped without a database)
+```
+
+## Deploy
+
+The server pulls releases itself: `deploy/update.sh` runs every 5 minutes (launchd), and when a new `v*` tag appears it checks it out, builds, migrates, runs the tests, restarts the service and checks `/health`, rolling back on failure. To release:
+
+```bash
+npm version patch        # bumps package.json and creates tag vX.Y.Z
+git push --follow-tags
+```
+
+One-time server setup: `deploy/install.sh` (see the comments inside), plus `deploy/Caddyfile.snippet` for HTTPS.
+
+## Data
+
+Source: ДПС registry dumps on data.gov.ua, published as is, without verification. Figures are in thousands of UAH.

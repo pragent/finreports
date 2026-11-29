@@ -1,0 +1,63 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import Fastify, { type FastifyInstance } from "fastify";
+import rateLimit from "@fastify/rate-limit";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { config } from "../config.js";
+import { ping } from "../db.js";
+import { createMcpServer } from "../mcp/server.js";
+
+const landingHtml = readFileSync(resolve(import.meta.dirname, "..", "..", "public", "index.html"), "utf8");
+
+export async function buildApp(): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: { level: process.env.LOG_LEVEL ?? "info" },
+    // Caddy on the same host sets X-Forwarded-For; trust only loopback.
+    trustProxy: ["127.0.0.1", "::1"],
+    bodyLimit: 1_000_000,
+  });
+
+  await app.register(rateLimit, {
+    global: false,
+    max: config.rateLimitPerMin,
+    timeWindow: "1 minute",
+  });
+
+  app.get("/", async (_req, reply) => {
+    reply.type("text/html; charset=utf-8").send(landingHtml.replaceAll("{{BASE_URL}}", config.publicBaseUrl));
+  });
+
+  app.get("/health", async (_req, reply) => {
+    const db = await ping();
+    reply.code(db ? 200 : 503).send({ status: db ? "ok" : "degraded", db, version: config.version });
+  });
+
+  const mcpRoute = { config: { rateLimit: { max: config.rateLimitPerMin, timeWindow: "1 minute" } } };
+
+  app.post("/mcp", mcpRoute, async (req, reply) => {
+    const server = createMcpServer();
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    reply.hijack();
+    reply.raw.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req.raw, reply.raw, req.body);
+    } catch (err) {
+      req.log.error({ err }, "mcp request failed");
+      if (!reply.raw.headersSent) {
+        reply.raw.writeHead(500, { "content-type": "application/json" });
+        reply.raw.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null }));
+      }
+    }
+  });
+
+  // Stateless server: no server-initiated streams or sessions to resume or delete.
+  const notAllowed = { jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null };
+  app.get("/mcp", mcpRoute, async (_req, reply) => reply.code(405).header("allow", "POST").send(notAllowed));
+  app.delete("/mcp", mcpRoute, async (_req, reply) => reply.code(405).header("allow", "POST").send(notAllowed));
+
+  return app;
+}

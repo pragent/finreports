@@ -1,0 +1,11 @@
+# Add to ~/homebrew/etc/Caddyfile on the Mac mini, then: caddy reload --config ~/homebrew/etc/Caddyfile
+finreports.molesenko.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3100
+	log {
+		output file /Users/molesenko/apps/finreports/var/caddy-access.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
