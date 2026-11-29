@@ -119,6 +119,11 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     expect(balance).toMatchObject({ name: "Баланс", total: true, values: { "3": "31585793", "4": "33824079" } });
     expect(f1.sections[0].columns).toEqual({ "3": "На початок звітного періоду", "4": "На кінець звітного періоду" });
     for (const r of out.reports) expect(r.unlabeled).toEqual({});
+    const lines = out.reports.flatMap((r: any) => r.sections.flatMap((s: any) => s.lines));
+    expect(lines.some((l: any) => l.code === "2010")).toBe(false); // all-zero insurance line dropped
+    const full = json(await client.callTool({ name: "get_financial_report", arguments: { edrpou: "31316718", year: "2025", include_zero: true } }));
+    const fullLines = full.reports.flatMap((r: any) => r.sections.flatMap((s: any) => s.lines));
+    expect(fullLines.some((l: any) => l.code === "2010")).toBe(true);
   });
 
   it("get_financial_summary computes key figures", async () => {

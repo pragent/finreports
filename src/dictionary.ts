@@ -88,11 +88,18 @@ function str(v: unknown): string | null {
   return String(v);
 }
 
-/**
- * Label one filing's raw values. With `includeEmpty`, every line of the form is returned
- * (for rendering the full blank, e.g. PDF); otherwise only lines with at least one value.
- */
-export function labelFiling(family: string, raw: Record<string, unknown>, includeEmpty = false): LabeledReport | null {
+export interface LabelOptions {
+  /** every line of the form, even with no values (for rendering the full blank, e.g. PDF) */
+  includeEmpty?: boolean;
+  /** keep lines whose every reported value is zero (dropped by default to keep answers short) */
+  includeZero?: boolean;
+}
+
+const isZero = (v: string) => /^-?0+([.,]0*)?$/.test(v.trim());
+
+/** Label one filing's raw values. */
+export function labelFiling(family: string, raw: Record<string, unknown>, opts: LabelOptions = {}): LabeledReport | null {
+  const { includeEmpty = false, includeZero = includeEmpty } = opts;
   const dict = DICTIONARIES.get(family);
   if (!dict) return null;
   const used = new Set<string>(["id", "filing_id", "extra_fields", ...Object.keys(dict.header_fields ?? {})]);
@@ -109,7 +116,9 @@ export function labelFiling(family: string, raw: Record<string, unknown>, includ
         const v = str(raw[key]);
         if (v !== null) values[c.col] = v;
       }
-      if (!includeEmpty && Object.keys(values).length === 0) continue;
+      const vals = Object.values(values);
+      if (!includeEmpty && vals.length === 0) continue;
+      if (!includeZero && vals.length > 0 && vals.every(isZero)) continue;
       const line: LabeledLine = { code: row.code, name: row.name, level: row.level ?? 0, values };
       if (row.full_name) line.full_name = row.full_name;
       if (row.total) line.total = true;

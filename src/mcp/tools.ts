@@ -185,14 +185,15 @@ export function registerTools(server: McpServer): void {
       inputSchema: {
         filing_id: z.number().int().positive(),
         format: z.enum(["labeled", "raw"]).default("labeled"),
+        include_zero: z.boolean().default(false).describe("Also return lines where every value is 0 (omitted by default)"),
       },
       annotations: READ_ONLY_HINTS,
     },
-    safe(async ({ filing_id, format }) => {
+    safe(async ({ filing_id, format, include_zero }) => {
       const f = await loadFiling(filing_id);
       if (!f) return fail(`Filing ${filing_id} not found`);
       const base = { filing: headOut(f.head), form_name: f.family.name, table: f.family.table };
-      const report = format === "labeled" ? labeled(f) : null;
+      const report = format === "labeled" ? labeled(f, { includeZero: include_zero }) : null;
       if (!report) return ok({ ...base, values: f.raw });
       return ok({ ...base, report });
     }),
@@ -211,10 +212,11 @@ export function registerTools(server: McpServer): void {
         edrpou: edrpouSchema,
         year: z.string().trim().regex(/^\d{4}$/),
         forms: z.enum(["main", "all"]).default("main"),
+        include_zero: z.boolean().default(false).describe("Also return lines where every value is 0 (omitted by default)"),
       },
       annotations: READ_ONLY_HINTS,
     },
-    safe(async ({ edrpou, year, forms }) => {
+    safe(async ({ edrpou, year, forms, include_zero }) => {
       const want = forms === "main" ? ["001", "002", "100", "110"] : ["001", "002", "003", "033", "040", "100", "110"];
       const filings = (await loadYear(edrpou, year)).filter((f) => want.includes(f.family.sub));
       if (!filings.length) return fail(`No ${forms === "main" ? "balance / income statement " : ""}filings for ЄДРПОУ ${edrpou} in ${year}. Use get_company to see available years.`);
@@ -228,7 +230,7 @@ export function registerTools(server: McpServer): void {
           form_code: f.head.form_code,
           filed: isoDate(f.head.d_fill),
           fund: f.head.fund_code ? { code: f.head.fund_code, name: f.head.fund_name } : undefined,
-          ...labeled(f),
+          ...labeled(f, { includeZero: include_zero }),
         })),
       });
     }),

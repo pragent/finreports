@@ -1,7 +1,7 @@
 /** Loading filings with their figures, and derived reports/metrics. Shared by MCP tools and PDF. */
 import { readOnly, type Row } from "./db.js";
 import { familyOf, isoDate, type FormFamily } from "./forms.js";
-import { labelFiling, numberAt, type LabeledReport } from "./dictionary.js";
+import { labelFiling, numberAt, type LabeledReport, type LabelOptions } from "./dictionary.js";
 
 export const FILING_HEAD_COLUMNS = `filing_id, form_code, firm_edrpou, firm_name, firm_opfcd, firm_opfnm, firm_kvedcd, firm_kvednm,
   firm_adr, firm_terr, katottg, period_year, period_month, period_type, rep_pernm, d_fill, fund_code, fund_name, is_latest,
@@ -62,8 +62,8 @@ export async function loadYear(edrpou: string, year: string): Promise<LoadedFili
   return out;
 }
 
-export function labeled(f: LoadedFiling, includeEmpty = false): LabeledReport | null {
-  return labelFiling(f.family.sub, f.raw, includeEmpty);
+export function labeled(f: LoadedFiling, opts: LabelOptions = {}): LabeledReport | null {
+  return labelFiling(f.family.sub, f.raw, opts);
 }
 
 export interface YearMetrics {
