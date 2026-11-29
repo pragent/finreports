@@ -9,7 +9,9 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `npm test` — vitest; `test/mcp.test.ts` is end-to-end against `DATABASE_URL` and is skipped when the DB is down
 
 ## Layout
-- `src/http/app.ts` — routes: `/` landing (`public/index.html`), `/health`, `POST /mcp` (stateless Streamable HTTP, a fresh McpServer per request)
+- `src/http/app.ts` — server setup (helmet/CSP, CORS *, global per-IP rate limit, timeouts, error handler that hides internals), `/` landing, `/health` (readiness, both DBs) and `/health/live`, `POST /mcp` (stateless Streamable HTTP), legacy `/reports/:edrpou/:year.pdf`
+- `src/http/api.ts` — REST API under `/api` with JSON schemas → OpenAPI, Swagger UI at `/api/docs`; `src/service.ts` — shared read logic used by both REST and MCP (keep them answering the same)
+- `deploy/` — `update.sh` (auto-deploy + syncs agents from `deploy/launchd/`), `watchdog.sh`, `backup.sh`, `import.sh`, `install.sh`
 - `src/mcp/tools.ts` — all MCP tools; `src/mcp/server.ts` — server instructions shown to clients
 - `src/db.ts` — every query runs in `BEGIN READ ONLY` + `SET LOCAL statement_timeout`; `src/sql-guard.ts` — checks for `run_sql`
 - `src/feedback/` — `submit_feedback` tool, store (role finreports_fb: INSERT + mark notified only), Telegram notify, triage CLI (`npm run feedback`)

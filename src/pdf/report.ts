@@ -215,20 +215,22 @@ export interface PdfResult {
   filename: string;
 }
 
-/** Render the given filings (one company, one year) into a single PDF, forms in standard order. */
+/** Render the given filings (one company, one or more years) into a single PDF: newest year first, forms in standard order. */
 export async function renderReportPdf(company: Row, filings: LoadedFiling[]): Promise<PdfResult> {
   const sorted = [...filings].sort(
     (a, b) =>
+      String(b.head.period_year ?? "").localeCompare(String(a.head.period_year ?? "")) ||
       String(a.head.fund_code ?? "").localeCompare(String(b.head.fund_code ?? "")) ||
       FAMILY_ORDER.indexOf(a.family.sub) - FAMILY_ORDER.indexOf(b.family.sub),
   );
   const content: unknown[] = [];
   sorted.forEach((f, i) => content.push(...formBlock(company, f, i === 0)));
-  const year = String(sorted[0]?.head.period_year ?? "");
+  const years = [...new Set(sorted.map((f) => String(f.head.period_year ?? "")))].sort();
+  const year = years.length > 1 ? `${years[0]}-${years[years.length - 1]}` : (years[0] ?? "");
   const filed = [...new Set(sorted.map((f) => isoDate(f.head.d_fill)).filter(Boolean))].join(", ");
   const doc = {
     info: {
-      title: `Фінансова звітність ${String(company.name ?? company.edrpou)} за ${year} рік`,
+      title: `Фінансова звітність ${String(company.name ?? company.edrpou)} за ${year} ${years.length > 1 ? "роки" : "рік"}`,
       author: "finreports",
       subject: `ЄДРПОУ ${String(company.edrpou)}`,
       creator: `finreports ${config.version}`,

@@ -7,6 +7,7 @@
   <array>
     <string>__NODE_BIN__/node</string>
     <string>--enable-source-maps</string>
+    <string>--max-old-space-size=768</string>
     <string>dist/index.js</string>
   </array>
   <key>WorkingDirectory</key><string>__APP_DIR__</string>

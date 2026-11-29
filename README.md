@@ -5,6 +5,26 @@ Public MCP server for the financial statements of Ukrainian companies, as filed 
 **MCP endpoint:** `https://finreports.molesenko.com/mcp` (Streamable HTTP, no auth, rate-limited).
 **PDF:** `https://finreports.molesenko.com/reports/<ЄДРПОУ>/<year>.pdf` (`?forms=all` adds cash flow and equity, `&download=1` to save).
 
+## REST API
+
+OpenAPI / Swagger UI: `https://finreports.molesenko.com/api/docs` (spec: `/api/openapi.json`).
+
+| Endpoint | What it returns |
+|---|---|
+| `GET /api/companies?q=` | Search by name or ЄДРПОУ (`kved`, `region`, `year`, `limit`, `offset`) |
+| `GET /api/companies/{edrpou}` | Company card + authoritative filings |
+| `GET /api/companies/{edrpou}/available` | Lightweight: which years / forms exist, with ready links to generate files |
+| `GET /api/companies/{edrpou}/filings` | All filings (`history=true` adds superseded ones) |
+| `GET /api/companies/{edrpou}/summary` | Revenue, net profit, assets, equity by year |
+| `GET /api/companies/{edrpou}/reports?period=latest\|all\|YYYY&forms=main\|notes\|all` | Labelled statements |
+| `GET /api/companies/{edrpou}/reports/pdf?period=…&forms=…` | PDF (all years in one file with `period=all`) |
+| `GET /api/filings/{filing_id}` / `…/pdf` | One specific filing, JSON / PDF |
+| `GET /api/forms`, `/api/forms/{family}` | Form dictionaries (lines, columns, tag templates) |
+
+## Operations
+
+On the server everything runs as launchd agents and restarts by itself: the service (`KeepAlive`, exits on unhandled errors, 768 MB heap cap), a watchdog every minute (`deploy/watchdog.sh`: restarts the app, PostgreSQL or Caddy after 3 failed checks, Telegram alerts and recovery notices, disk space), daily backups (`deploy/backup.sh`: feedback DB daily ×30, data DB weekly ×4, each verified with `pg_restore --list`), the daily data import and the 5-minute auto-deploy, which also installs changed agents from `deploy/launchd/`.
+
 ## Tools
 
 | Tool | What it does |

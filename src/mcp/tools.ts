@@ -4,7 +4,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { readOnly, type Row } from "../db.js";
 import { guardSql, HARD_MAX_ROWS } from "../sql-guard.js";
 import { FORM_FAMILIES, familyOf, isoDate, PUBLIC_TABLES } from "../forms.js";
-import { headOut, labeled, loadFiling, loadYear, yearMetrics } from "../reports.js";
+import { headOut, labeled, loadFiling } from "../reports.js";
+import { companyReports, companySummary, getCompany, listFilings, NotFoundError, searchCompanies } from "../service.js";
 import { companyYearPdf, NotFound } from "../pdf/service.js";
 import { config } from "../config.js";
 
@@ -66,46 +67,8 @@ export function registerTools(server: McpServer): void {
       annotations: READ_ONLY_HINTS,
     },
     safe(async ({ query, kved_code, region, year, limit }) => {
-      const params: unknown[] = [];
-      const where: string[] = [];
-      let order: string;
-      if (/^\d+$/.test(query)) {
-        params.push(`${query}%`);
-        where.push(`edrpou LIKE $${params.length}`);
-        order = "edrpou";
-      } else {
-        params.push(query, `%${escapeLike(query)}%`);
-        where.push(`(name ILIKE $2 OR $1 <% name)`);
-        // 1) the quoted core name equals the query (АТ "УКРНАФТА" for "укрнафта"), 2) companies
-        // filing the full Form 1 balance (large entities) before small/micro filers such as a
-        // trade union named after the company, 3) substring hits, 4) closeness, shorter names.
-        order =
-          "(lower(coalesce(substring(name from '[«\"]([^»\"]+)[»\"]'), name)) = lower($1)) DESC, " +
-          "EXISTS (SELECT 1 FROM unnest(forms) AS f WHERE f LIKE 'S01001%') DESC, " +
-          "(name ILIKE $2) DESC, word_similarity($1, name) DESC, similarity($1, name) DESC, length(name), name";
-      }
-      if (kved_code) {
-        params.push(`${escapeLike(kved_code)}%`);
-        where.push(`kved_code LIKE $${params.length}`);
-      }
-      if (region) {
-        params.push(`%${escapeLike(region)}%`);
-        where.push(`region ILIKE $${params.length}`);
-      }
-      if (year) {
-        params.push(year);
-        where.push(`$${params.length} = ANY(years)`);
-      }
-      params.push(limit);
-      const res = await readOnly(
-        `SELECT edrpou, name, opf_name, kved_code, kved_name, region, address, last_year, years, forms, has_funds
-           FROM companies
-          WHERE ${where.join(" AND ")}
-          ORDER BY ${order}
-          LIMIT $${params.length}`,
-        params,
-      );
-      return ok({ count: res.row_count, companies: res.rows });
+      const companies = await searchCompanies({ query, kved_code, region, year, limit });
+      return ok({ count: companies.length, companies });
     }),
   );
 
@@ -122,21 +85,12 @@ export function registerTools(server: McpServer): void {
       annotations: READ_ONLY_HINTS,
     },
     safe(async ({ edrpou }) => {
-      const company = await readOnly(
-        `SELECT edrpou, name, opf_code, opf_name, kved_code, kved_name, region, address, katottg, last_year, years, forms,
-                filings_count, has_funds
-           FROM companies WHERE edrpou = $1`,
-        [edrpou],
-      );
-      if (company.row_count === 0) return fail(`No filings found for ЄДРПОУ ${edrpou}`);
-      const filings = await readOnly(
-        `SELECT filing_id, form_code, period_year, period_month, period_type, d_fill, fund_code, fund_name
-           FROM filings
-          WHERE firm_edrpou = $1 AND is_latest
-          ORDER BY period_year DESC, form_code, fund_code NULLS FIRST`,
-        [edrpou],
-      );
-      return ok({ company: company.rows[0], filings: filings.rows.map(filingOut) });
+      try {
+        return ok(await getCompany(edrpou));
+      } catch (err) {
+        if (err instanceof NotFoundError) return fail(err.message);
+        throw err;
+      }
     }),
   );
 
@@ -155,22 +109,8 @@ export function registerTools(server: McpServer): void {
       annotations: READ_ONLY_HINTS,
     },
     safe(async ({ edrpou, year, include_history }) => {
-      const params: unknown[] = [edrpou];
-      const where = ["firm_edrpou = $1"];
-      if (year) {
-        params.push(year);
-        where.push(`period_year = $${params.length}`);
-      }
-      if (!include_history) where.push("is_latest");
-      const res = await readOnly(
-        `SELECT filing_id, form_code, period_year, period_month, period_type, d_fill, firm_name, fund_code, fund_name,
-                is_latest, source_filename
-           FROM filings WHERE ${where.join(" AND ")}
-          ORDER BY period_year DESC, form_code, filing_id DESC
-          LIMIT ${HARD_MAX_ROWS}`,
-        params,
-      );
-      return ok({ count: res.row_count, filings: res.rows.map(filingOut) });
+      const filings = await listFilings(edrpou, year, include_history);
+      return ok({ count: filings.length, filings });
     }),
   );
 
@@ -222,26 +162,19 @@ export function registerTools(server: McpServer): void {
       annotations: READ_ONLY_HINTS,
     },
     safe(async ({ edrpou, year, forms, include_zero }) => {
-      const want = {
-        main: ["001", "002", "100", "110"],
-        notes: ["050", "060"],
-        all: ["001", "002", "003", "033", "040", "050", "060", "100", "110"],
-      }[forms];
-      const filings = (await loadYear(edrpou, year)).filter((f) => want.includes(f.family.sub));
-      if (!filings.length) return fail(`No ${forms === "main" ? "balance / income statement " : ""}filings for ЄДРПОУ ${edrpou} in ${year}. Use get_company to see available years.`);
-      const head = filings[0]!.head;
-      return ok({
-        company: { edrpou, name: head.firm_name, opf: head.firm_opfnm, kved: head.firm_kvedcd ? `${head.firm_kvedcd} ${head.firm_kvednm ?? ""}`.trim() : null, address: head.firm_adr },
-        year,
-        units: "тис. грн",
-        reports: filings.map((f) => ({
-          filing_id: f.head.filing_id,
-          form_code: f.head.form_code,
-          filed: isoDate(f.head.d_fill),
-          fund: f.head.fund_code ? { code: f.head.fund_code, name: f.head.fund_name } : undefined,
-          ...labeled(f, { includeZero: include_zero }),
-        })),
-      });
+      try {
+        const out = await companyReports(edrpou, year, forms, include_zero);
+        const c = out.company;
+        return ok({
+          company: { edrpou, name: c.name, opf: c.opf_name, kved: c.kved_code ? `${c.kved_code} ${c.kved_name ?? ""}`.trim() : null, address: c.address, region: c.region },
+          year,
+          units: out.units,
+          reports: out.years[0]?.reports ?? [],
+        });
+      } catch (err) {
+        if (err instanceof NotFoundError) return fail(`${err.message}. Use get_company to see available years.`);
+        throw err;
+      }
     }),
   );
 
@@ -261,9 +194,12 @@ export function registerTools(server: McpServer): void {
       annotations: READ_ONLY_HINTS,
     },
     safe(async ({ edrpou, years }) => {
-      const metrics = await yearMetrics(edrpou, years);
-      if (!metrics.length) return fail(`No balance / income statement filings for ЄДРПОУ ${edrpou}.`);
-      return ok({ edrpou, years: metrics });
+      try {
+        return ok(await companySummary(edrpou, years));
+      } catch (err) {
+        if (err instanceof NotFoundError) return fail(err.message);
+        throw err;
+      }
     }),
   );
 

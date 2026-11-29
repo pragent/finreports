@@ -60,11 +60,29 @@ restart() {
   launchctl kickstart -k "$domain/$LABEL" >>"$LOG" 2>&1
 }
 
+# Install / refresh the launchd agents from deploy/launchd (except this updater itself), so
+# new or changed agents (watchdog, backups, service flags) reach the server with a release.
+sync_agents() {
+  local domain="gui/$(id -u)" node_bin="$HOME/.local/lib/node-v24.21.0/bin" tpl name dst tmp
+  for tpl in "$APP_DIR"/deploy/launchd/*.plist; do
+    name="$(basename "$tpl" .plist)"
+    [ "$name" = "com.molesenko.finreports-update" ] && continue
+    dst="$HOME/Library/LaunchAgents/$name.plist"; tmp="$VAR/$name.plist.new"
+    sed -e "s#__APP_DIR__#$APP_DIR#g" -e "s#__NODE_BIN__#$node_bin#g" -e "s#__HOME__#$HOME#g" "$tpl" > "$tmp"
+    if cmp -s "$tmp" "$dst"; then rm -f "$tmp"; continue; fi
+    mv "$tmp" "$dst"
+    launchctl bootout "$domain/$name" >>"$LOG" 2>&1 || true
+    # the service itself is (re)loaded by restart(); everything else right away
+    [ "$name" = "$LABEL" ] || launchctl bootstrap "$domain" "$dst" >>"$LOG" 2>&1
+    log "agent $name installed/updated"
+  done
+}
+
 healthy() {
   local want="${1#v}" i body
   for i in $(seq 1 30); do
     body="$(curl -fsS --max-time 2 "http://127.0.0.1:${PORT:-3100}/health" 2>/dev/null || true)"
-    if echo "$body" | grep -q '"status":"ok"' && echo "$body" | grep -q "\"version\":\"$want\""; then return 0; fi
+    if echo "$body" | grep -qE '"status":"(ok|degraded)"' && echo "$body" | grep -q "\"version\":\"$want\""; then return 0; fi
     sleep 1
   done
   log "health check failed, last response: ${body:-none}"
@@ -78,10 +96,12 @@ if git checkout --quiet --force --detach "$latest" 2>>"$LOG" &&
    build &&
    npm run migrate >>"$LOG" 2>&1 &&
    npm test >>"$LOG" 2>&1 &&
+   sync_agents &&
    restart &&
    healthy "$latest"; then
   echo "$latest" > "$STATE"
   log "deployed $latest OK"
+  npm audit --omit=dev --audit-level=high >>"$LOG" 2>&1 || log "npm audit reports vulnerabilities (see above)"
   exit 0
 fi
 
