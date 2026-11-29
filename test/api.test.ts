@@ -70,6 +70,20 @@ describe.skipIf(!dbUp)("REST API", () => {
     expect((await get("/api/filings/999999999")).statusCode).toBe(404);
   });
 
+  it("returns the PDF itself: binary with sha256, or base64 JSON", async () => {
+    const bin = await get(`/api/companies/${NP}/reports/pdf?period=latest`);
+    const { createHash } = await import("node:crypto");
+    const sha = createHash("sha256").update(bin.rawPayload).digest("hex");
+    expect(bin.headers["x-content-sha256"]).toBe(sha);
+    expect(Number(bin.headers["content-length"])).toBe(bin.rawPayload.length);
+    // each PDF carries its creation time, so compare within one response, not across two
+    const b64 = (await get(`/api/companies/${NP}/reports/pdf?period=latest&format=base64`)).json();
+    const file = Buffer.from(b64.base64, "base64");
+    expect(b64).toMatchObject({ filename: `finreport_${NP}_2025.pdf`, content_type: "application/pdf", size_bytes: file.length });
+    expect(createHash("sha256").update(file).digest("hex")).toBe(b64.sha256);
+    expect(file.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
   it("generates PDFs for latest and all years", async () => {
     for (const period of ["latest", "all", "2025"]) {
       const res = await get(`/api/companies/${NP}/reports/pdf?period=${period}`);
