@@ -17,6 +17,7 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `src/dictionary.ts` + `data/forms/*.json` — line dictionaries (names, columns, totals, brackets) used to label figures; `src/reports.ts` — loading filings, labelled reports, key metrics (also for PDF)
 - `tools/forms/` — `build_dictionaries.py` (regenerates data/forms from zakon.rada.gov.ua; form 110 is hand-made in `micro_1ms_2ms.json`), `verify_against_db.py` (must print OK for every form after any change)
 - `src/pdf/` — PDF of the statements (pdfmake + bundled Roboto; network and file access locked to the fonts); laid out from the dictionaries; served at `/reports/:edrpou/:year.pdf` and by `get_report_pdf`
+- `src/importer/` — data.gov.ua import (`npm run import`): `source.ts` CKAN API + download, `zip.ts` nested ZIPs (strips the junk ДПС appends after inner archives), `parse.ts` XML → rows (kept identical to the old Python importer: verbatim values, xsi:nil → null, last repeated tag wins, sha256 of raw bytes as identity), `load.ts` batched inserts + `refreshIsLatest`, `run.ts` CLI with advisory lock, Telegram summary
 - `src/forms.ts` — form families; `deploy/` — server-side auto-deploy (launchd + `update.sh`)
 
 ## Data model gotchas
@@ -26,6 +27,8 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `d_fill` is `DDMMYYYY` text; convert with `isoDate()`.
 - `companies` is a materialized view (migration 002): each detail from the newest filing that has it; `region` from КАТОТТГ chars 3–4 via `katottg_regions`. Refresh it after each import.
 - Full Form 2: profit 2350 and loss 2355 are separate positive lines; simplified forms (1-м/2-м, 1-мс/2-мс): 2350 is signed. Brackets on the form (`negative`) mean a deduction reported as a positive number.
+- `is_latest`: one per company + form family (chars 4–6) + period + fund; newest `to_date(d_fill,'DDMMYYYY')`, then highest `c_doc_cnt`, then highest filing_id.
+- New XML tags that have no column go to `extra_fields` (jsonb) of wide tables; check it after imports and add columns + dictionary lines when a form changes.
 - Header columns inside lineitems tables (`n1`…`n5`, `n13`, `n14`, `lastday`, `my_date`, `firm_telorg`, `s_ch`, `kved`) are described in each dictionary's `header_fields`.
 
 ## Feedback workflow

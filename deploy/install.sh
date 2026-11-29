@@ -29,7 +29,7 @@ EOF
   echo "created $APP_DIR/.env"
 fi
 
-for name in com.molesenko.finreports com.molesenko.finreports-update; do
+for name in com.molesenko.finreports com.molesenko.finreports-update com.molesenko.finreports-import; do
   sed -e "s#__APP_DIR__#$APP_DIR#g" -e "s#__NODE_BIN__#$NODE_BIN#g" -e "s#__HOME__#$HOME#g" \
     "$APP_DIR/deploy/launchd/$name.plist" > "$AGENTS/$name.plist"
   launchctl bootout "gui/$(id -u)/$name" 2>/dev/null || true
@@ -39,4 +39,5 @@ done
 if "$APP_DIR/deploy/update.sh" --force; then echo "first deploy OK"; else echo "first deploy FAILED, see var/deploy.log"; fi
 
 launchctl bootstrap "gui/$(id -u)" "$AGENTS/com.molesenko.finreports-update.plist"
+launchctl bootstrap "gui/$(id -u)" "$AGENTS/com.molesenko.finreports-import.plist"
 echo "installed; deploy log: $APP_DIR/var/deploy.log"

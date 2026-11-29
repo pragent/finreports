@@ -57,6 +57,12 @@ git push --follow-tags
 
 One-time server setup: `deploy/install.sh` (see the comments inside), plus `deploy/Caddyfile.snippet` for HTTPS.
 
+## Data import
+
+`npm run import` checks the data.gov.ua dataset through its CKAN API and imports every new monthly cumulative export (`fin_zvit_<year>_ric_*.zip`: one inner ZIP per form, one XML per filing). Filings are deduplicated by the sha256 of their XML, so overlapping exports only add what is new; afterwards `is_latest` and the `companies` view are refreshed and a summary goes to Telegram. On the server it runs daily at 05:30 (`deploy/import.sh`, launchd). Other modes: `--check` (list new exports only), `--file <zip>` (import a local export), `--refresh-only`.
+
+The importer reproduces the original Python one row for row (verified on the 2024 export: identical `filings` and line-item tables). One deliberate difference: `is_latest` now picks the newest filing by real date (the old one compared `DDMMYYYY` as text) and, for filings made the same day, the higher document counter `C_DOC_CNT`.
+
 ## Data
 
 Source: ДПС registry dumps on data.gov.ua, published as is, without verification. Figures are in thousands of UAH.

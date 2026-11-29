@@ -10,21 +10,25 @@
     "migrate:dev": "tsx src/migrate.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "feedback": "node dist/feedback/cli.js"
+    "feedback": "node dist/feedback/cli.js",
+    "import": "node dist/importer/run.js"
   },
   "license": "MIT",
   "type": "module",
   "dependencies": {
     "@fastify/rate-limit": "^11.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "fast-xml-parser": "^5.12.1",
     "fastify": "^5.12.8",
     "pdfmake": "^0.3.15",
     "pg": "^8.23.1",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/yauzl": "^3.4.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
