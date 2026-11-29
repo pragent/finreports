@@ -47,12 +47,12 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     expect(html).toContain("/mcp");
   });
 
-  it("lists all tools as read-only", async () => {
+  it("lists all tools; every data tool is read-only", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["describe_table", "get_company", "get_filing_data", "list_filings", "list_tables", "run_sql", "search_companies"],
+      ["describe_table", "get_company", "get_filing_data", "list_filings", "list_tables", "run_sql", "search_companies", "submit_feedback"],
     );
-    for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
+    for (const t of tools.filter((x) => x.name !== "submit_feedback")) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 
   let edrpou = "";

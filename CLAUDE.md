@@ -12,6 +12,8 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `src/http/app.ts` — routes: `/` landing (`public/index.html`), `/health`, `POST /mcp` (stateless Streamable HTTP, a fresh McpServer per request)
 - `src/mcp/tools.ts` — all MCP tools; `src/mcp/server.ts` — server instructions shown to clients
 - `src/db.ts` — every query runs in `BEGIN READ ONLY` + `SET LOCAL statement_timeout`; `src/sql-guard.ts` — checks for `run_sql`
+- `src/feedback/` — `submit_feedback` tool, store (role finreports_fb: INSERT + mark notified only), Telegram notify, triage CLI (`npm run feedback`)
+- `migrations/` — open-data DB; `migrations/feedback/` — feedback DB (created by `npm run migrate` if missing)
 - `src/forms.ts` — form families; `deploy/` — server-side auto-deploy (launchd + `update.sh`)
 
 ## Data model gotchas
@@ -20,6 +22,9 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - Values are text as reported; NULL = not reported, `"0"` = zero. Filter `is_latest` unless history is wanted.
 - `d_fill` is `DDMMYYYY` text; convert with `isoDate()`.
 - `companies` is a materialized view (migration 001); refresh it after each import.
+
+## Feedback workflow
+When asked to review feedback: on the server run `ssh mini 'cd ~/apps/finreports && npm run -s feedback -- export --status new'`, reproduce each report with the tools/args in `steps`, then fix, release, and mark it `status <id> done --resolved-in vX.Y.Z`.
 
 ## Rules
 - The server connects as `finreports_ro` (read-only role). Schema changes go in a new migration file, additive only — auto-deploy does not roll migrations back.

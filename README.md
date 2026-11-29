@@ -14,6 +14,21 @@ Public MCP server for the financial statements of Ukrainian companies, as filed 
 | `get_filing_data` | All figures of one filing as `{line_code: value}` |
 | `list_tables`, `describe_table` | Schema for `run_sql` |
 | `run_sql` | One read-only SQL query, row-capped and time-limited |
+| `submit_feedback` | Report a problem or request a feature (with the user's consent), written as a reproducible spec |
+
+## Feedback
+
+Reports from `submit_feedback` go to a separate database (`finreports_feedback`). The server's role can only insert them; reading and triage use the owner role:
+
+```bash
+npm run feedback -- list                 # new reports
+npm run feedback -- show 12              # full report: goal, expected/actual, steps, proposed change, example
+npm run feedback -- status 12 done --resolved-in v0.3.0 --notes "labels added"
+npm run feedback -- export --status all  # JSON lines
+npm run feedback -- test-telegram        # check Telegram notifications
+```
+
+If `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, every new report is posted to that chat.
 
 ## Run locally
 

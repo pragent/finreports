@@ -25,9 +25,30 @@ function int(name: string, fallback: number): number {
   return n;
 }
 
+/** Same server as `url`, different database (and optionally user). */
+function sibling(url: string, database: string, user?: string): string {
+  const u = new URL(url);
+  u.pathname = `/${database}`;
+  if (user !== undefined) {
+    u.username = user;
+    u.password = "";
+  }
+  return u.toString();
+}
+
+const databaseUrl = process.env.DATABASE_URL ?? "postgres://finreports_ro@localhost:5432/fin_report_govua";
+const adminDatabaseUrl = process.env.ADMIN_DATABASE_URL ?? "postgres://localhost:5432/fin_report_govua";
+
 export const config = {
-  databaseUrl: process.env.DATABASE_URL ?? "postgres://finreports_ro@localhost:5432/fin_report_govua",
-  adminDatabaseUrl: process.env.ADMIN_DATABASE_URL ?? "postgres://localhost:5432/fin_report_govua",
+  databaseUrl,
+  adminDatabaseUrl,
+  // Feedback lives in its own database on the same server unless configured otherwise.
+  feedbackDatabaseUrl: process.env.FEEDBACK_DATABASE_URL ?? sibling(databaseUrl, "finreports_feedback", "finreports_fb"),
+  feedbackAdminDatabaseUrl: process.env.FEEDBACK_ADMIN_DATABASE_URL ?? sibling(adminDatabaseUrl, "finreports_feedback"),
+  feedbackIpSalt: process.env.FEEDBACK_IP_SALT ?? "",
+  feedbackPerHourPerIp: int("FEEDBACK_PER_HOUR_PER_IP", 10),
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN ?? "",
+  telegramChatId: process.env.TELEGRAM_CHAT_ID ?? "",
   host: process.env.HOST ?? "127.0.0.1",
   port: int("PORT", 3100),
   publicBaseUrl: (process.env.PUBLIC_BASE_URL ?? "http://localhost:3100").replace(/\/$/, ""),

@@ -20,6 +20,10 @@ PUBLIC_BASE_URL=https://finreports.molesenko.com
 RATE_LIMIT_PER_MIN=120
 DB_POOL_MAX=5
 QUERY_TIMEOUT_MS=15000
+FEEDBACK_IP_SALT=$(openssl rand -hex 16)
+# Telegram notifications about new feedback (optional)
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
 EOF
   chmod 600 "$APP_DIR/.env"
   echo "created $APP_DIR/.env"

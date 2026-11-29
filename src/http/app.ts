@@ -35,7 +35,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   const mcpRoute = { config: { rateLimit: { max: config.rateLimitPerMin, timeWindow: "1 minute" } } };
 
   app.post("/mcp", mcpRoute, async (req, reply) => {
-    const server = createMcpServer();
+    const server = createMcpServer({ ip: req.ip, userAgent: req.headers["user-agent"] });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     reply.hijack();
     reply.raw.on("close", () => {
