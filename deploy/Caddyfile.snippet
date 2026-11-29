@@ -1,7 +1,22 @@
 # Add to ~/homebrew/etc/Caddyfile on the Mac mini, then: caddy reload --config ~/homebrew/etc/Caddyfile
 finreports.molesenko.com {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:3100
+	request_body {
+		max_size 2MB
+	}
+	header -Server
+	reverse_proxy 127.0.0.1:3100 {
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 90s
+		}
+	}
+	# App down or restarting: answer clearly instead of a bare 502
+	handle_errors 502 503 504 {
+		header Content-Type "application/json; charset=utf-8"
+		header Retry-After 30
+		respond `{"statusCode":503,"error":"Service Unavailable","message":"Сервіс тимчасово недоступний, спробуйте за хвилину"}` 503
+	}
 	log {
 		output file /Users/molesenko/apps/finreports/var/caddy-access.log {
 			roll_size 10MiB

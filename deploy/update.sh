@@ -52,8 +52,17 @@ build() {
   npm run build >>"$LOG" 2>&1
 }
 
+# bootout is asynchronous: wait until launchd has really unloaded the job
+unload() {
+  local i
+  launchctl bootout "$1" >>"$LOG" 2>&1 || true
+  for i in $(seq 1 20); do launchctl print "$1" >/dev/null 2>&1 || return 0; sleep 0.5; done
+  log "warning: $1 still loaded after bootout"
+}
+
 restart() {
   local domain="gui/$(id -u)"
+  if [ "${APP_AGENT_CHANGED:-0}" = 1 ]; then unload "$domain/$LABEL"; APP_AGENT_CHANGED=0; fi
   if ! launchctl print "$domain/$LABEL" >/dev/null 2>&1; then
     launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$LABEL.plist" >>"$LOG" 2>&1 || return 1
   fi
@@ -71,9 +80,12 @@ sync_agents() {
     sed -e "s#__APP_DIR__#$APP_DIR#g" -e "s#__NODE_BIN__#$node_bin#g" -e "s#__HOME__#$HOME#g" "$tpl" > "$tmp"
     if cmp -s "$tmp" "$dst"; then rm -f "$tmp"; continue; fi
     mv "$tmp" "$dst"
-    launchctl bootout "$domain/$name" >>"$LOG" 2>&1 || true
-    # the service itself is (re)loaded by restart(); everything else right away
-    [ "$name" = "$LABEL" ] || launchctl bootstrap "$domain" "$dst" >>"$LOG" 2>&1
+    if [ "$name" = "$LABEL" ]; then
+      APP_AGENT_CHANGED=1 # reloaded by restart(), right before the new code starts
+    else
+      unload "$domain/$name"
+      launchctl bootstrap "$domain" "$dst" >>"$LOG" 2>&1
+    fi
     log "agent $name installed/updated"
   done
 }
