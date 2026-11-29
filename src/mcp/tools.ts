@@ -72,7 +72,11 @@ export function registerTools(server: McpServer): void {
       } else {
         params.push(query, `%${escapeLike(query)}%`);
         where.push(`(name ILIKE $2 OR $1 <% name)`);
-        order = "(name ILIKE $2) DESC, word_similarity($1, name) DESC, name";
+        // 1) the quoted core name equals the query (АТ "УКРНАФТА" for "укрнафта"), 2) substring
+        // hits, 3) closeness to the query as a whole, then shorter names.
+        order =
+          "(lower(coalesce(substring(name from '[«\"]([^»\"]+)[»\"]'), name)) = lower($1)) DESC, " +
+          "(name ILIKE $2) DESC, word_similarity($1, name) DESC, similarity($1, name) DESC, length(name), name";
       }
       if (kved_code) {
         params.push(`${escapeLike(kved_code)}%`);

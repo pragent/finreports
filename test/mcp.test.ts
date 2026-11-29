@@ -66,6 +66,11 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     edrpou = first.edrpou;
   });
 
+  it("search_companies ranks the company itself above organisations named after it", async () => {
+    const out = json(await client.callTool({ name: "search_companies", arguments: { query: "укрнафта", limit: 3 } }));
+    expect(out.companies[0].name).toMatch(/^[^"«]*["«]УКРНАФТА["»]$/i);
+  });
+
   it("search_companies finds by ЄДРПОУ prefix", async () => {
     const out = json(await client.callTool({ name: "search_companies", arguments: { query: edrpou.slice(0, 6) } }));
     expect(out.companies.some((c: any) => c.edrpou === edrpou)).toBe(true);
