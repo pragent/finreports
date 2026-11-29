@@ -38,6 +38,9 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 ## Feedback workflow
 When asked to review feedback: on the server run `ssh mini 'cd ~/apps/finreports && PATH=$HOME/.local/lib/node-v24.21.0/bin:$PATH npm run -s feedback -- export --status new'`, reproduce each report with the tools/args in `steps`, then fix, release, and mark it `status <id> done --resolved-in vX.Y.Z`.
 
+## Current state
+- **Auth is temporarily OFF on the server** (2026-11-29, by request): `AUTH_REQUIRED=false` in `~/apps/finreports/.env` and the `@nokey` block commented out in the Caddyfile (see deploy/Caddyfile.snippet). Existing keys and signed links still work, per-key rate limits still apply. To re-enable: uncomment the block, `caddy reload`, set `AUTH_REQUIRED=true`, `launchctl kickstart -k gui/$(id -u)/com.molesenko.finreports`.
+
 ## Rules
 - The server connects as `finreports_ro` (read-only role). Schema changes go in a new migration file, additive only — auto-deploy does not roll migrations back.
 - Release = `npm version <patch|minor>` + `git push --follow-tags`; the Mac mini deploys the newest `v*` tag.

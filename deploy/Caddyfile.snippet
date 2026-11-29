@@ -18,19 +18,26 @@ finreports.molesenko.com {
 	}
 	header -Server
 
+	# Answered by Caddy itself, for the watchdog (deploy/watchdog.sh).
+	handle /caddy-health {
+		respond "ok" 200
+	}
+
+	# AUTH TEMPORARILY OFF (together with AUTH_REQUIRED=false in .env). To turn it back on:
+	# uncomment this block, reload Caddy, set AUTH_REQUIRED=true and restart the app.
 	# No API key, no signed link and not a public page: answer 401 here, Node never sees it.
-	@nokey {
-		not path / /favicon.ico /api/docs /api/docs/* /api/openapi.json
-		not header Authorization "Bearer *"
-		not header X-API-Key *
-		not query key=*
-		not query sig=*
-	}
-	handle @nokey {
-		header Content-Type "application/json; charset=utf-8"
-		header WWW-Authenticate "Bearer realm=\"finreports\""
-		respond `{"statusCode":401,"error":"Unauthorized","message":"API key required: Authorization: Bearer <key>, X-API-Key header or ?key="}` 401
-	}
+	# @nokey {
+	# 	not path / /favicon.ico /api/docs /api/docs/* /api/openapi.json /caddy-health
+	# 	not header Authorization "Bearer *"
+	# 	not header X-API-Key *
+	# 	not query key=*
+	# 	not query sig=*
+	# }
+	# handle @nokey {
+	# 	header Content-Type "application/json; charset=utf-8"
+	# 	header WWW-Authenticate "Bearer realm=\"finreports\""
+	# 	respond `{"statusCode":401,"error":"Unauthorized","message":"API key required: Authorization: Bearer <key>, X-API-Key header or ?key="}` 401
+	# }
 
 	handle {
 		reverse_proxy 127.0.0.1:3100 {
