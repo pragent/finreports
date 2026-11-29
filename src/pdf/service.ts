@@ -28,5 +28,5 @@ export async function filingPdf(filingId: number): Promise<PdfResult> {
   if (!f) throw new NotFoundError(`Filing ${filingId} not found`);
   const company = (await getCompanyRow(String(f.head.firm_edrpou))) ?? { edrpou: f.head.firm_edrpou, name: f.head.firm_name };
   const pdf = await renderReportPdf(company, [f]);
-  return { ...pdf, filename: `finreport_${String(f.head.firm_edrpou)}_filing_${filingId}.pdf` };
+  return { ...pdf, filename: `fin_zvit_${String(f.head.firm_edrpou)}_filing_${filingId}.pdf` };
 }

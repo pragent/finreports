@@ -6,7 +6,6 @@
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import pdfmake from "pdfmake";
-import { config } from "../config.js";
 import { cellTag, DICTIONARIES, fill, rowName, str, type DictColumn, type DictRow, type FormDictionary } from "../dictionary.js";
 import { isoDate } from "../forms.js";
 import type { LoadedFiling } from "../reports.js";
@@ -231,9 +230,10 @@ export async function renderReportPdf(company: Row, filings: LoadedFiling[]): Pr
   const doc = {
     info: {
       title: `Фінансова звітність ${String(company.name ?? company.edrpou)} за ${year} ${years.length > 1 ? "роки" : "рік"}`,
-      author: "finreports",
+      author: "Державна податкова служба України (відкриті дані, data.gov.ua)",
       subject: `ЄДРПОУ ${String(company.edrpou)}`,
-      creator: `finreports ${config.version}`,
+      creator: "data.gov.ua — Фінансова звітність підприємств (річна)",
+      producer: "data.gov.ua",
     },
     pageSize: "A4",
     pageMargins: [36, 30, 30, 40],
@@ -242,7 +242,8 @@ export async function renderReportPdf(company: Row, filings: LoadedFiling[]): Pr
     footer: (page: number, pages: number) => ({
       columns: [
         {
-          text: `Сформовано з відкритих даних ДПС (data.gov.ua), подано ${filed}. Не є офіційним документом. ${config.publicBaseUrl.replace(/^https?:\/\//, "")}`,
+          // Source attribution only: the document names the open-data origin, not the service that rendered it.
+          text: `Джерело: відкриті дані ДПС України, data.gov.ua — набір «Фінансова звітність підприємств (річна)». Подано до ДПС: ${filed}. Дані наведено як подані.`,
           fontSize: 6.5,
           color: "#777",
         },
@@ -252,5 +253,5 @@ export async function renderReportPdf(company: Row, filings: LoadedFiling[]): Pr
     }),
   };
   const buffer = await pdfmake.createPdf(doc).getBuffer();
-  return { buffer, filename: `finreport_${String(company.edrpou)}_${year}.pdf` };
+  return { buffer, filename: `fin_zvit_${String(company.edrpou)}_${year}.pdf` };
 }

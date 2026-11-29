@@ -65,7 +65,7 @@ describe.skipIf(!dbUp)("REST API", () => {
     const pdf = await get(`/api/filings/${id}/pdf?download=true`);
     expect(pdf.statusCode).toBe(200);
     expect(pdf.headers["content-type"]).toBe("application/pdf");
-    expect(pdf.headers["content-disposition"]).toMatch(/^attachment; filename="finreport_31316718_filing_\d+\.pdf"$/);
+    expect(pdf.headers["content-disposition"]).toMatch(/^attachment; filename="fin_zvit_31316718_filing_\d+\.pdf"$/);
     expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
     expect((await get("/api/filings/999999999")).statusCode).toBe(404);
   });
@@ -79,7 +79,7 @@ describe.skipIf(!dbUp)("REST API", () => {
     // each PDF carries its creation time, so compare within one response, not across two
     const b64 = (await get(`/api/companies/${NP}/reports/pdf?period=latest&format=base64`)).json();
     const file = Buffer.from(b64.base64, "base64");
-    expect(b64).toMatchObject({ filename: `finreport_${NP}_2025.pdf`, content_type: "application/pdf", size_bytes: file.length });
+    expect(b64).toMatchObject({ filename: `fin_zvit_${NP}_2025.pdf`, content_type: "application/pdf", size_bytes: file.length });
     expect(createHash("sha256").update(file).digest("hex")).toBe(b64.sha256);
     expect(file.subarray(0, 5).toString()).toBe("%PDF-");
   });
