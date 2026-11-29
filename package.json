@@ -1,6 +1,6 @@
 {
   "name": "finreports",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "description": "Public MCP server and API for Ukrainian (ДПС) financial statements from data.gov.ua",
   "scripts": {
     "dev": "tsx watch src/index.ts",
