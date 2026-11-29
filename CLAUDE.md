@@ -14,6 +14,8 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - `src/db.ts` — every query runs in `BEGIN READ ONLY` + `SET LOCAL statement_timeout`; `src/sql-guard.ts` — checks for `run_sql`
 - `src/feedback/` — `submit_feedback` tool, store (role finreports_fb: INSERT + mark notified only), Telegram notify, triage CLI (`npm run feedback`)
 - `migrations/` — open-data DB; `migrations/feedback/` — feedback DB (created by `npm run migrate` if missing)
+- `src/dictionary.ts` + `data/forms/*.json` — line dictionaries (names, columns, totals, brackets) used to label figures; `src/reports.ts` — loading filings, labelled reports, key metrics (also for PDF)
+- `tools/forms/` — `build_dictionaries.py` (regenerates data/forms from zakon.rada.gov.ua; form 110 is hand-made in `micro_1ms_2ms.json`), `verify_against_db.py` (must print OK for every form after any change)
 - `src/forms.ts` — form families; `deploy/` — server-side auto-deploy (launchd + `update.sh`)
 
 ## Data model gotchas
@@ -21,7 +23,9 @@ Public MCP server (Node 24, TypeScript, Fastify, `@modelcontextprotocol/sdk`) ov
 - Column naming differs by form: full Forms 1/2/4 use `a<line>` / `b<line>` for columns 3 / 4; other forms use `<prefix><line>_<column>`. Forms 5 and 6 are EAV `(filing_id, tag, value_text, value_num)`.
 - Values are text as reported; NULL = not reported, `"0"` = zero. Filter `is_latest` unless history is wanted.
 - `d_fill` is `DDMMYYYY` text; convert with `isoDate()`.
-- `companies` is a materialized view (migration 001); refresh it after each import.
+- `companies` is a materialized view (migration 002): each detail from the newest filing that has it; `region` from КАТОТТГ chars 3–4 via `katottg_regions`. Refresh it after each import.
+- Full Form 2: profit 2350 and loss 2355 are separate positive lines; simplified forms (1-м/2-м, 1-мс/2-мс): 2350 is signed. Brackets on the form (`negative`) mean a deduction reported as a positive number.
+- Header columns inside lineitems tables (`n1`…`n5`, `n13`, `n14`, `lastday`, `my_date`, `firm_telorg`, `s_ch`, `kved`) are described in each dictionary's `header_fields`.
 
 ## Feedback workflow
 When asked to review feedback: on the server run `ssh mini 'cd ~/apps/finreports && PATH=$HOME/.local/lib/node-v24.21.0/bin:$PATH npm run -s feedback -- export --status new'`, reproduce each report with the tools/args in `steps`, then fix, release, and mark it `status <id> done --resolved-in vX.Y.Z`.

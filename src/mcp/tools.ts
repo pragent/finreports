@@ -4,6 +4,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { readOnly, type Row } from "../db.js";
 import { guardSql, HARD_MAX_ROWS } from "../sql-guard.js";
 import { FORM_FAMILIES, familyOf, isoDate, PUBLIC_TABLES } from "../forms.js";
+import { headOut, labeled, loadFiling, loadYear, yearMetrics } from "../reports.js";
 
 function ok(data: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
@@ -50,18 +51,19 @@ export function registerTools(server: McpServer): void {
       title: "Search companies",
       description:
         "Find Ukrainian companies that filed financial statements to the tax service (ДПС), by name fragment " +
-        "(case-insensitive, tolerant to small typos) or by ЄДРПОУ prefix. Optional filters: КВЕД code prefix and " +
-        "reporting year. Returns one row per company with its latest name, org form, КВЕД, address and the years/forms " +
+        "(case-insensitive, tolerant to small typos) or by ЄДРПОУ prefix. Optional filters: КВЕД code prefix, oblast " +
+        "(region, by КАТОТТГ code of tax registration) and reporting year. Returns one row per company with its latest name, org form, КВЕД, address and the years/forms " +
         "available. Use get_company next for its filings.",
       inputSchema: {
         query: z.string().trim().min(2).max(200).describe("Name fragment (e.g. \"нова пошта\") or ЄДРПОУ / its prefix"),
         kved_code: z.string().trim().max(10).optional().describe("КВЕД code or prefix, e.g. \"62\" or \"62.01\""),
+        region: z.string().trim().max(50).optional().describe("Oblast name or part of it, e.g. \"Львівська\", \"Київ\" (м. Київ and Київська)"),
         year: z.string().trim().regex(/^\d{4}$/).optional().describe("Only companies with filings for this reporting year"),
         limit: z.number().int().min(1).max(100).default(20),
       },
       annotations: READ_ONLY_HINTS,
     },
-    safe(async ({ query, kved_code, year, limit }) => {
+    safe(async ({ query, kved_code, region, year, limit }) => {
       const params: unknown[] = [];
       const where: string[] = [];
       let order: string;
@@ -84,13 +86,17 @@ export function registerTools(server: McpServer): void {
         params.push(`${escapeLike(kved_code)}%`);
         where.push(`kved_code LIKE $${params.length}`);
       }
+      if (region) {
+        params.push(`%${escapeLike(region)}%`);
+        where.push(`region ILIKE $${params.length}`);
+      }
       if (year) {
         params.push(year);
         where.push(`$${params.length} = ANY(years)`);
       }
       params.push(limit);
       const res = await readOnly(
-        `SELECT edrpou, name, opf_name, kved_code, kved_name, address, last_year, years, forms, has_funds
+        `SELECT edrpou, name, opf_name, kved_code, kved_name, region, address, last_year, years, forms, has_funds
            FROM companies
           WHERE ${where.join(" AND ")}
           ORDER BY ${order}
@@ -115,7 +121,7 @@ export function registerTools(server: McpServer): void {
     },
     safe(async ({ edrpou }) => {
       const company = await readOnly(
-        `SELECT edrpou, name, opf_code, opf_name, kved_code, kved_name, address, katottg, last_year, years, forms,
+        `SELECT edrpou, name, opf_code, opf_name, kved_code, kved_name, region, address, katottg, last_year, years, forms,
                 filings_count, has_funds
            FROM companies WHERE edrpou = $1`,
         [edrpou],
@@ -171,47 +177,82 @@ export function registerTools(server: McpServer): void {
     {
       title: "Figures of one filing",
       description:
-        "All reported figures of one filing (from get_company / list_filings) as {line_code: value}, in thousands of UAH. " +
-        "Codes mirror the source XML tags, lowercased. Full Forms 1/2/4: a<line> = column 3, b<line> = column 4 (Form 1: " +
-        "a1300/b1300 = total assets at start/end; Form 2: a2000/b2000 = revenue reporting/previous period). Other forms: " +
-        "<prefix><line>_<column>, e.g. a1300_3/a1300_4. Empty (not reported) lines are omitted; zero is reported as \"0\".",
-      inputSchema: { filing_id: z.number().int().positive() },
+        "Figures of one filing (filing_id from get_company / list_filings), in thousands of UAH. Default format " +
+        "\"labeled\": the report as on the official form — sections with column names and lines {code, name, values: " +
+        "{column_number: value}} (only lines that were filled in). \"raw\": the source columns as {tag: value}, e.g. a1300 / " +
+        "b1300 on Form 1. Forms 5 and 6 (notes) are always raw tags. Zero is reported as \"0\"; values in brackets " +
+        "on the form (negative: true) are deductions reported as positive numbers.",
+      inputSchema: {
+        filing_id: z.number().int().positive(),
+        format: z.enum(["labeled", "raw"]).default("labeled"),
+      },
       annotations: READ_ONLY_HINTS,
     },
-    safe(async ({ filing_id }) => {
-      const head = await readOnly(
-        `SELECT filing_id, form_code, firm_edrpou, firm_name, firm_opfnm, firm_kvedcd, firm_kvednm, firm_adr,
-                period_year, period_month, period_type, d_fill, fund_code, fund_name, is_latest, firm_ruk, firm_buh
-           FROM filings WHERE filing_id = $1`,
-        [filing_id],
-      );
-      const filing = head.rows[0];
-      if (!filing) return fail(`Filing ${filing_id} not found`);
-      const fam = familyOf(String(filing.form_code));
-      if (!fam) return fail(`Unknown form family for ${String(filing.form_code)}`);
+    safe(async ({ filing_id, format }) => {
+      const f = await loadFiling(filing_id);
+      if (!f) return fail(`Filing ${filing_id} not found`);
+      const base = { filing: headOut(f.head), form_name: f.family.name, table: f.family.table };
+      const report = format === "labeled" ? labeled(f) : null;
+      if (!report) return ok({ ...base, values: f.raw });
+      return ok({ ...base, report });
+    }),
+  );
 
-      const values: Record<string, unknown> = {};
-      if (fam.storage === "eav") {
-        const res = await readOnly(
-          `SELECT tag, value_text, value_num FROM ${fam.table} WHERE filing_id = $1 ORDER BY tag`,
-          [filing_id],
-        );
-        for (const r of res.rows) values[String(r.tag).toLowerCase()] = r.value_num ?? r.value_text;
-      } else {
-        const res = await readOnly(`SELECT * FROM ${fam.table} WHERE filing_id = $1`, [filing_id]);
-        const row = res.rows[0] ?? {};
-        for (const [k, v] of Object.entries(row)) {
-          if (k === "id" || k === "filing_id" || v === null) continue;
-          if (k === "extra_fields" && typeof v === "object") {
-            for (const [ek, ev] of Object.entries(v as Record<string, unknown>)) {
-              if (ev !== null) values[ek.toLowerCase()] = ev;
-            }
-            continue;
-          }
-          values[k] = v;
-        }
-      }
-      return ok({ filing: filingOut(filing), form_name: fam.name, table: fam.table, values });
+  server.registerTool(
+    "get_financial_report",
+    {
+      title: "Financial statements of a company for a year",
+      description:
+        "Financial statements a company filed for one reporting year, labelled as on the official forms (line names, " +
+        "codes, column names), in thousands of UAH. forms=\"main\" (default) returns the balance sheet and income " +
+        "statement (full Forms 1 and 2, or the small/micro-company forms); \"all\" adds cash flow (3 / 3-н) and " +
+        "equity (4). Asset-management companies get one set per fund.",
+      inputSchema: {
+        edrpou: edrpouSchema,
+        year: z.string().trim().regex(/^\d{4}$/),
+        forms: z.enum(["main", "all"]).default("main"),
+      },
+      annotations: READ_ONLY_HINTS,
+    },
+    safe(async ({ edrpou, year, forms }) => {
+      const want = forms === "main" ? ["001", "002", "100", "110"] : ["001", "002", "003", "033", "040", "100", "110"];
+      const filings = (await loadYear(edrpou, year)).filter((f) => want.includes(f.family.sub));
+      if (!filings.length) return fail(`No ${forms === "main" ? "balance / income statement " : ""}filings for ЄДРПОУ ${edrpou} in ${year}. Use get_company to see available years.`);
+      const head = filings[0]!.head;
+      return ok({
+        company: { edrpou, name: head.firm_name, opf: head.firm_opfnm, kved: head.firm_kvedcd ? `${head.firm_kvedcd} ${head.firm_kvednm ?? ""}`.trim() : null, address: head.firm_adr },
+        year,
+        units: "тис. грн",
+        reports: filings.map((f) => ({
+          filing_id: f.head.filing_id,
+          form_code: f.head.form_code,
+          filed: isoDate(f.head.d_fill),
+          fund: f.head.fund_code ? { code: f.head.fund_code, name: f.head.fund_name } : undefined,
+          ...labeled(f),
+        })),
+      });
+    }),
+  );
+
+  server.registerTool(
+    "get_financial_summary",
+    {
+      title: "Key figures by year",
+      description:
+        "Key figures of a company for every reporting year available (or the given years), in thousands of UAH: " +
+        "revenue (line 2000), net profit (2350 minus 2355 on the full form; signed 2350 on simplified forms), total " +
+        "assets at start and end of the year (1300) and equity at year end (1495). basis says which forms the numbers " +
+        "come from. Use it for trends and quick comparisons; get_financial_report gives the full statements.",
+      inputSchema: {
+        edrpou: edrpouSchema,
+        years: z.array(z.string().regex(/^\d{4}$/)).max(10).optional(),
+      },
+      annotations: READ_ONLY_HINTS,
+    },
+    safe(async ({ edrpou, years }) => {
+      const metrics = await yearMetrics(edrpou, years);
+      if (!metrics.length) return fail(`No balance / income statement filings for ЄДРПОУ ${edrpou}.`);
+      return ok({ edrpou, years: metrics });
     }),
   );
 

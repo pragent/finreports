@@ -8,10 +8,12 @@ Public MCP server for the financial statements of Ukrainian companies, as filed 
 
 | Tool | What it does |
 |---|---|
-| `search_companies` | Find companies by name fragment (typo-tolerant) or ЄДРПОУ prefix; filters by КВЕД and year |
+| `search_companies` | Find companies by name fragment (typo-tolerant) or ЄДРПОУ prefix; filters by КВЕД, oblast and year |
+| `get_financial_summary` | Revenue, net profit, total assets and equity for every year |
+| `get_financial_report` | Statements for a year, labelled as on the official forms (line names, codes, columns) |
 | `get_company` | Company card and its authoritative filings |
 | `list_filings` | Filings of a company, optionally with superseded resubmissions |
-| `get_filing_data` | All figures of one filing as `{line_code: value}` |
+| `get_filing_data` | Figures of one filing, labelled or as raw source tags |
 | `list_tables`, `describe_table` | Schema for `run_sql` |
 | `run_sql` | One read-only SQL query, row-capped and time-limited |
 | `submit_feedback` | Report a problem or request a feature (with the user's consent), written as a reproducible spec |
@@ -56,3 +58,5 @@ One-time server setup: `deploy/install.sh` (see the comments inside), plus `depl
 ## Data
 
 Source: ДПС registry dumps on data.gov.ua, published as is, without verification. Figures are in thousands of UAH.
+
+Line names come from the official forms: `data/forms/<family>.json`, built by `tools/forms/build_dictionaries.py` from НП(С)БО 1 (наказ Мінфіну №73, forms 1–4 and the additional articles of додаток 3) and НП(С)БО 25 (form 1-м/2-м); the micro-company form 1-мс/2-мс follows ДПС's own field description, which differs from the current law text. `tools/forms/verify_against_db.py` checks that every database column is described.

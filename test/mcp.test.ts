@@ -50,7 +50,7 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
   it("lists all tools; every data tool is read-only", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["describe_table", "get_company", "get_filing_data", "list_filings", "list_tables", "run_sql", "search_companies", "submit_feedback"],
+      ["describe_table", "get_company", "get_filing_data", "get_financial_report", "get_financial_summary", "list_filings", "list_tables", "run_sql", "search_companies", "submit_feedback"],
     );
     for (const t of tools.filter((x) => x.name !== "submit_feedback")) expect(t.annotations?.readOnlyHint).toBe(true);
   });
@@ -72,6 +72,13 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     expect(out.companies[0].edrpou).toBe("00135390");
   });
 
+  it("search_companies fills КВЕД for full-form filers and filters by region", async () => {
+    const out = json(await client.callTool({ name: "search_companies", arguments: { query: "укрнафта", region: "м. Київ", limit: 1 } }));
+    expect(out.companies[0]).toMatchObject({ edrpou: "00135390", kved_code: "06.10", region: "м. Київ" });
+    const lviv = json(await client.callTool({ name: "search_companies", arguments: { query: "агро", region: "Львів", limit: 5 } }));
+    for (const c of lviv.companies) expect(c.region).toBe("Львівська");
+  });
+
   it("search_companies finds by ЄДРПОУ prefix", async () => {
     const out = json(await client.callTool({ name: "search_companies", arguments: { query: edrpou.slice(0, 6) } }));
     expect(out.companies.some((c: any) => c.edrpou === edrpou)).toBe(true);
@@ -87,11 +94,45 @@ describe.skipIf(!dbUp)("MCP over HTTP", () => {
     filingId = filing.filing_id;
   });
 
-  it("get_filing_data returns figures without nulls", async () => {
-    const out = json(await client.callTool({ name: "get_filing_data", arguments: { filing_id: filingId } }));
+  it("get_filing_data returns raw figures without nulls", async () => {
+    const out = json(await client.callTool({ name: "get_filing_data", arguments: { filing_id: filingId, format: "raw" } }));
     expect(out.table).toMatch(/^lineitems_s01/);
     expect(Object.keys(out.values).length).toBeGreaterThan(5);
     expect(Object.values(out.values)).not.toContain(null);
+  });
+
+  it("get_filing_data labels every reported value", async () => {
+    const out = json(await client.callTool({ name: "get_filing_data", arguments: { filing_id: filingId } }));
+    expect(out.report.sections.length).toBeGreaterThan(0);
+    expect(out.report.unlabeled).toEqual({});
+    const line = out.report.sections[0].lines[0];
+    expect(line).toMatchObject({ code: expect.stringMatching(/^\d{4}$/), name: expect.any(String) });
+  });
+
+  // Нова Пошта (31316718), 2025: full Forms 1 and 2.
+  it("get_financial_report returns labelled balance and income statement", async () => {
+    const out = json(await client.callTool({ name: "get_financial_report", arguments: { edrpou: "31316718", year: "2025" } }));
+    const forms = out.reports.map((r: any) => r.form);
+    expect(forms).toEqual(expect.arrayContaining(["Форма № 1", "Форма № 2"]));
+    const f1 = out.reports.find((r: any) => r.form === "Форма № 1");
+    const balance = f1.sections.flatMap((s: any) => s.lines).find((l: any) => l.code === "1300");
+    expect(balance).toMatchObject({ name: "Баланс", total: true, values: { "3": "31585793", "4": "33824079" } });
+    expect(f1.sections[0].columns).toEqual({ "3": "На початок звітного періоду", "4": "На кінець звітного періоду" });
+    for (const r of out.reports) expect(r.unlabeled).toEqual({});
+  });
+
+  it("get_financial_summary computes key figures", async () => {
+    const out = json(await client.callTool({ name: "get_financial_summary", arguments: { edrpou: "31316718" } }));
+    const y = out.years.find((m: any) => m.year === "2025");
+    expect(y).toMatchObject({ revenue: 54153003, revenue_prev_year: 44541772, net_profit: 2610370, total_assets_end: 33824079 });
+  });
+
+  it("get_financial_summary handles simplified forms (signed net result)", async () => {
+    const out = json(await client.callTool({ name: "run_sql", arguments: { query:
+      "SELECT f.firm_edrpou FROM filings f JOIN lineitems_s0110014 l USING (filing_id) WHERE f.is_latest AND l.b2350_3 LIKE '-%' AND l.b2000_3 IS NOT NULL LIMIT 1" } }));
+    const edrpou = out.rows[0].firm_edrpou;
+    const sum = json(await client.callTool({ name: "get_financial_summary", arguments: { edrpou } }));
+    expect(sum.years.some((m: any) => m.basis.includes("1-м") && m.net_profit < 0)).toBe(true);
   });
 
   it("list_filings filters by year", async () => {
